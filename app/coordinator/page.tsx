@@ -1,6 +1,9 @@
+import Link from "next/link";
+
 import { PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listOrganizations, platformStats } from "@/lib/queries";
+import { listCompensationBenchmarks, MIN_GROUP_SIZE } from "@/lib/transparency";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +15,7 @@ export default async function CoordinatorHome() {
   const user = await requireUser(["COORDINATOR"]);
   const organizations = listOrganizations();
   const stats = platformStats();
-  const approved = organizations.filter(
-    (organization) => organization.approval_status === "APPROVED",
-  );
+  const benchmarks = listCompensationBenchmarks();
 
   return (
     <div className="space-y-8">
@@ -82,9 +83,15 @@ export default async function CoordinatorHome() {
         </div>
       </section>
 
-      <div className="ot-card bg-paper/70 p-4 text-[12.5px] leading-relaxed text-muted">
-        Signed in as {user.name}. This role is read-only by design: placement
-        cells get aggregates, never individual offer letters.
+      <div className="ot-card flex flex-wrap items-center justify-between gap-3 bg-paper/70 p-4 text-[12.5px] leading-relaxed text-muted">
+        <span>
+          Signed in as {user.name}. Aggregate benchmarks ({benchmarks.length} role
+          group{benchmarks.length === 1 ? "" : "s"}, min group size{" "}
+          {MIN_GROUP_SIZE}) never expose individual offer letters.
+        </span>
+        <Link href="/transparency" className="ot-link text-ink">
+          Open package benchmarks →
+        </Link>
       </div>
     </div>
   );

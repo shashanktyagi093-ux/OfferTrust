@@ -1,5 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#161a1d"/>
-  <path d="M16 6.5 24 9.4v6.2c0 4.2-2.9 7.7-8 9.4-5.1-1.7-8-5.2-8-9.4V9.4L16 6.5Z" fill="none" stroke="#faf9f5" stroke-width="1.7" stroke-linejoin="round"/>
-  <path d="m12.4 15.7 2.5 2.5 4.7-4.9" fill="none" stroke="#2fbfa0" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="ot-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191336" />
+      <stop offset="100%" stop-color="#0d3b36" />
+    </linearGradient>
+    <linearGradient id="ot-accent" x1="8" y1="7" x2="24" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5eead4" />
+      <stop offset="100%" stop-color="#2fbfa0" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#ot-bg)" />
+  <path
+    d="M16 5.5 24.5 8.8v6.6c0 4.8-3.3 8.8-8.5 10.6-5.2-1.8-8.5-5.8-8.5-10.6V8.8L16 5.5Z"
+    fill="none"
+    stroke="#faf9f5"
+    stroke-opacity="0.92"
+    stroke-width="1.6"
+    stroke-linejoin="round"
+  />
+  <path
+    d="m11.8 15.8 2.8 2.8 5.6-5.8"
+    fill="none"
+    stroke="url(#ot-accent)"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="16" cy="5.5" r="1.4" fill="#5eead4" />
 </svg>

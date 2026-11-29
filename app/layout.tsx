@@ -18,7 +18,7 @@ export default async function RootLayout({
 
   return (
     <html lang="en">
-      <body className="min-h-dvh">
+      <body className="min-h-dvh overflow-x-clip">
         <SiteNav user={user} />
         <main className="mx-auto w-full max-w-6xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
           {children}
@@ -26,11 +26,7 @@ export default async function RootLayout({
         <footer className="border-t border-line">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <p>
-              OfferTrust - hackathon prototype. Fictional companies, candidates
-              and offers.
-            </p>
-            <p className="font-mono text-[11px]">
-              Local demo - SQLite - no hosted services
+              OfferTrust - verified recruitment offer portal.
             </p>
           </div>
         </footer>

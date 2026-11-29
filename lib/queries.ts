@@ -1,4 +1,5 @@
 import { getDb } from "./db";
+import { nowIso } from "./time";
 import type { ApprovalStatus, OrgRole, PlatformRole } from "./types";
 
 export interface CandidateOfferRow {
@@ -233,4 +234,48 @@ export function listApprovals(orgId: string): ApprovalRow[] {
     .all(orgId) as unknown as ApprovalRow[];
 
   return rows.map((row) => ({ ...row }));
+}
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export function listNotificationsForUser(
+  userId: string,
+  limit = 20,
+): NotificationRow[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT id, user_id, type, title, body, link, read_at, created_at
+         FROM notifications
+        WHERE user_id = ?
+        ORDER BY created_at DESC
+        LIMIT ?`,
+    )
+    .all(userId, limit) as unknown as NotificationRow[];
+
+  return rows.map((row) => ({ ...row }));
+}
+
+export function markNotificationRead(userId: string, notificationId: string): void {
+  getDb()
+    .prepare(
+      "UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL",
+    )
+    .run(nowIso(), notificationId, userId);
+}
+
+export function markAllNotificationsRead(userId: string): void {
+  getDb()
+    .prepare(
+      "UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL",
+    )
+    .run(nowIso(), userId);
 }

@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
 import { nowIso } from "./time";
-import type { SessionUser } from "./types";
+import type { OfferStatus, SessionUser } from "./types";
 
 export const OFFER_REFERENCE_PATTERN = /^[A-Z0-9]{2,12}(?:-[A-Z0-9]{1,12})*$/;
 
@@ -430,6 +430,10 @@ export interface OfferDetail {
   id: string;
   reference: string;
   status: string;
+  candidate_response: string;
+  accepted_version_id: string | null;
+  accepted_version_no: number | null;
+  response_updated_at: string | null;
   created_at: string;
   org_id: string;
   org_name: string;
@@ -451,8 +455,9 @@ export function getOfferDetail(offerId: string): OfferDetail | null {
   const db = getDb();
   const offer = db
     .prepare(
-      `SELECT o.id, o.reference, o.status, o.created_at, o.org_id,
-              o.candidate_user_id, o.current_version_id,
+      `SELECT o.id, o.reference, o.status, o.candidate_response,
+              o.accepted_version_id, o.response_updated_at,
+              o.created_at, o.org_id, o.candidate_user_id, o.current_version_id,
               org.name AS org_name, org.slug AS org_slug,
               u.name AS candidate_name, u.email AS candidate_email
          FROM offers o
@@ -465,6 +470,9 @@ export function getOfferDetail(offerId: string): OfferDetail | null {
         id: string;
         reference: string;
         status: string;
+        candidate_response: string;
+        accepted_version_id: string | null;
+        response_updated_at: string | null;
         created_at: string;
         org_id: string;
         candidate_user_id: string;
@@ -499,10 +507,18 @@ export function getOfferDetail(offerId: string): OfferDetail | null {
         .get(current.document_id) as OfferDetail["document"])
     : null;
 
+  const acceptedVersion = offer.accepted_version_id
+    ? versions.find((version) => version.id === offer.accepted_version_id)
+    : undefined;
+
   return {
     id: offer.id,
     reference: offer.reference,
     status: offer.status,
+    candidate_response: offer.candidate_response,
+    accepted_version_id: offer.accepted_version_id,
+    accepted_version_no: acceptedVersion?.version_no ?? null,
+    response_updated_at: offer.response_updated_at,
     created_at: offer.created_at,
     org_id: offer.org_id,
     org_name: offer.org_name,
@@ -558,4 +574,393 @@ export function countAuditEntries(db: DatabaseSync): number {
       count: number;
     }
   ).count;
+}
+
+export type StatusUpdateFailureCode =
+  | "NOT_FOUND"
+  | "NOT_AUTHORIZED"
+  | "INVALID_TRANSITION"
+  | "INVALID_VERSION";
+
+export type StatusUpdateResult =
+  | { ok: true; status: OfferStatus; acceptedVersionId: string | null }
+  | { ok: false; code: StatusUpdateFailureCode; message: string };
+
+export function updateOfferStatus(
+  actor: SessionUser,
+  input: { offerId: string; nextStatus: OfferStatus; versionId?: string | null },
+): StatusUpdateResult {
+  const db = getDb();
+  const offer = db
+    .prepare(
+      `SELECT o.id, o.org_id, o.candidate_user_id, o.reference, o.status,
+              o.current_version_id, o.accepted_version_id,
+              org.name AS org_name, u.name AS candidate_name
+         FROM offers o
+         JOIN organizations org ON org.id = o.org_id
+         JOIN users u ON u.id = o.candidate_user_id
+        WHERE o.id = ?`,
+    )
+    .get(input.offerId) as
+    | {
+        id: string;
+        org_id: string;
+        candidate_user_id: string;
+        reference: string;
+        status: string;
+        current_version_id: string | null;
+        accepted_version_id: string | null;
+        org_name: string;
+        candidate_name: string;
+      }
+    | undefined;
+
+  if (!offer) {
+    return { ok: false, code: "NOT_FOUND", message: "Offer not found." };
+  }
+
+  const isCandidateOwner =
+    actor.platform_role === "CANDIDATE" && offer.candidate_user_id === actor.id;
+  const hrMembership = actor.memberships.find(
+    (m) =>
+      m.org_id === offer.org_id &&
+      (m.org_role === "HR" || m.org_role === "ADMIN") &&
+      m.approval_status === "APPROVED",
+  );
+  const isIssuingHr = actor.platform_role === "HR" && Boolean(hrMembership);
+
+  if (!isCandidateOwner && !isIssuingHr) {
+    return {
+      ok: false,
+      code: "NOT_AUTHORIZED",
+      message: "You are not authorized to update this offer's status.",
+    };
+  }
+
+  const current = offer.status as OfferStatus;
+  const next = input.nextStatus;
+
+  if (isCandidateOwner) {
+    const allowed =
+      (current === "OFFERED" && (next === "ACCEPTED" || next === "DECLINED")) ||
+      (current === "ACCEPTED" && next === "WITHDRAWN");
+    if (!allowed) {
+      return {
+        ok: false,
+        code: "INVALID_TRANSITION",
+        message: `Candidates cannot move an offer from ${current} to ${next}.`,
+      };
+    }
+  } else if (isIssuingHr) {
+    const allowed =
+      (current === "OFFERED" && next === "WITHDRAWN") ||
+      (current === "ACCEPTED" && next === "JOINED");
+    if (!allowed) {
+      return {
+        ok: false,
+        code: "INVALID_TRANSITION",
+        message: `HR cannot move an offer from ${current} to ${next}.`,
+      };
+    }
+  }
+
+  let acceptedVersionId = offer.accepted_version_id;
+  let acceptedVersionNo: number | null = null;
+  if (next === "ACCEPTED") {
+    const targetVersionId = input.versionId?.trim() || offer.current_version_id;
+    if (!targetVersionId) {
+      return {
+        ok: false,
+        code: "INVALID_VERSION",
+        message: "No published version is available to accept.",
+      };
+    }
+    const ver = db
+      .prepare("SELECT id, version_no FROM offer_versions WHERE id = ? AND offer_id = ?")
+      .get(targetVersionId, offer.id) as { id: string; version_no: number } | undefined;
+    if (!ver) {
+      return {
+        ok: false,
+        code: "INVALID_VERSION",
+        message: "That version does not belong to this offer.",
+      };
+    }
+    acceptedVersionId = ver.id;
+    acceptedVersionNo = ver.version_no;
+  }
+
+  const now = nowIso();
+  transaction(db, () => {
+    db.prepare(
+      `UPDATE offers
+          SET status = ?,
+              candidate_response = ?,
+              accepted_version_id = ?,
+              response_updated_at = ?,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(next, next, acceptedVersionId, now, now, offer.id);
+
+    appendAudit(db, {
+      actorUserId: actor.id,
+      actorRole: actor.platform_role,
+      action: "OFFER_STATUS_UPDATED",
+      entityType: "offer",
+      entityId: offer.id,
+      payload: {
+        reference: offer.reference,
+        from: current,
+        to: next,
+        acceptedVersionId,
+        acceptedVersionNo,
+      },
+    });
+
+    if (isCandidateOwner) {
+      const hrMembers = db
+        .prepare(
+          "SELECT user_id FROM memberships WHERE org_id = ? AND org_role IN ('HR','ADMIN')",
+        )
+        .all(offer.org_id) as Array<{ user_id: string }>;
+
+      const versionLabel = acceptedVersionNo ? ` (v${acceptedVersionNo})` : "";
+      for (const member of hrMembers) {
+        db.prepare(
+          `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
+           VALUES (?, ?, 'OFFER_STATUS', ?, ?, ?, ?)`,
+        ).run(
+          `notif-${randomUUID()}`,
+          member.user_id,
+          `${offer.reference} marked ${next}${versionLabel}`,
+          `${offer.candidate_name} updated ${offer.reference} to ${next}${versionLabel}.`,
+          `/hr/offers/${offer.id}`,
+          now,
+        );
+      }
+    } else {
+      db.prepare(
+        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
+         VALUES (?, ?, 'OFFER_STATUS', ?, ?, ?, ?)`,
+      ).run(
+        `notif-${randomUUID()}`,
+        offer.candidate_user_id,
+        `${offer.reference} marked ${next}`,
+        `${offer.org_name} updated ${offer.reference} to ${next}.`,
+        `/app/offers/${offer.id}`,
+        now,
+      );
+    }
+  });
+
+  return { ok: true, status: next, acceptedVersionId };
+}
+
+export interface ReviseOfferDraft {
+  offerId: string;
+  roleTitle: string;
+  level: string | null;
+  location: string | null;
+  employmentType: string;
+  currency: string;
+  payPeriod: string;
+  fixedPayPaise: number;
+  variablePayPaise: number;
+  joiningBonusPaise: number;
+  equityValuePaise: number;
+  joiningDate: string;
+}
+
+export type ReviseOfferResult =
+  | { ok: true; versionId: string; versionNo: number; ctcTotalPaise: number }
+  | {
+      ok: false;
+      code:
+        | "NOT_FOUND"
+        | "NOT_AUTHORIZED"
+        | "ORG_NOT_APPROVED"
+        | "INVALID_AMOUNT"
+        | "INVALID_DATE";
+      message: string;
+    };
+
+export function publishOfferRevision(
+  actor: SessionUser,
+  draft: ReviseOfferDraft,
+): ReviseOfferResult {
+  const db = getDb();
+  const offer = db
+    .prepare(
+      `SELECT o.id, o.org_id, o.candidate_user_id, o.reference, o.current_version_id,
+              org.name AS org_name
+         FROM offers o
+         JOIN organizations org ON org.id = o.org_id
+        WHERE o.id = ?`,
+    )
+    .get(draft.offerId) as
+    | {
+        id: string;
+        org_id: string;
+        candidate_user_id: string;
+        reference: string;
+        current_version_id: string | null;
+        org_name: string;
+      }
+    | undefined;
+
+  if (!offer) {
+    return { ok: false, code: "NOT_FOUND", message: "Offer not found." };
+  }
+
+  const membership = actor.memberships.find((m) => m.org_id === offer.org_id);
+  if (!membership || !membership.is_authorized_issuer) {
+    return {
+      ok: false,
+      code: "NOT_AUTHORIZED",
+      message: "Only an authorized issuer at this organization can publish a revision.",
+    };
+  }
+  if (membership.approval_status !== "APPROVED") {
+    return {
+      ok: false,
+      code: "ORG_NOT_APPROVED",
+      message: "Organization must be approved to publish revisions.",
+    };
+  }
+
+  if (
+    draft.fixedPayPaise < 0 ||
+    draft.variablePayPaise < 0 ||
+    draft.joiningBonusPaise < 0 ||
+    draft.equityValuePaise < 0
+  ) {
+    return {
+      ok: false,
+      code: "INVALID_AMOUNT",
+      message: "Compensation amounts cannot be negative.",
+    };
+  }
+
+  if (!isValidIsoDate(draft.joiningDate)) {
+    return {
+      ok: false,
+      code: "INVALID_DATE",
+      message: "Enter a valid joining date (YYYY-MM-DD).",
+    };
+  }
+
+  const maxRow = db
+    .prepare(
+      "SELECT COALESCE(MAX(version_no), 0) AS max_no FROM offer_versions WHERE offer_id = ?",
+    )
+    .get(offer.id) as { max_no: number };
+  const nextVersionNo = maxRow.max_no + 1;
+
+  const prevVersion = offer.current_version_id
+    ? (db
+        .prepare("SELECT document_id FROM offer_versions WHERE id = ?")
+        .get(offer.current_version_id) as { document_id: string | null } | undefined)
+    : undefined;
+  const documentId = prevVersion?.document_id ?? null;
+  let docSha = "";
+  if (documentId) {
+    const doc = db
+      .prepare("SELECT sha256 FROM documents WHERE id = ?")
+      .get(documentId) as { sha256: string } | undefined;
+    docSha = doc?.sha256 ?? "";
+  }
+
+  const ctcTotalPaise =
+    draft.fixedPayPaise + draft.variablePayPaise + draft.joiningBonusPaise;
+  const now = nowIso();
+  const versionId = `ver-${randomUUID()}`;
+  const contentHash = createHash("sha256")
+    .update(
+      JSON.stringify({
+        offerId: offer.id,
+        versionNo: nextVersionNo,
+        roleTitle: draft.roleTitle,
+        level: draft.level,
+        location: draft.location,
+        employmentType: draft.employmentType,
+        currency: draft.currency,
+        payPeriod: draft.payPeriod,
+        fixedPayPaise: draft.fixedPayPaise,
+        variablePayPaise: draft.variablePayPaise,
+        joiningBonusPaise: draft.joiningBonusPaise,
+        equityValuePaise: draft.equityValuePaise,
+        ctcTotalPaise,
+        joiningDate: draft.joiningDate,
+        documentSha256: docSha,
+      }),
+    )
+    .digest("hex");
+
+  transaction(db, () => {
+    db.prepare(
+      `INSERT INTO offer_versions
+         (id, offer_id, version_no, issued_by_user_id, issued_at,
+          role_title, level, location, employment_type, currency, pay_period,
+          fixed_pay_paise, variable_pay_paise, joining_bonus_paise, equity_value_paise,
+          ctc_total_paise, joining_date, document_id, content_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      versionId,
+      offer.id,
+      nextVersionNo,
+      actor.id,
+      now,
+      draft.roleTitle,
+      draft.level,
+      draft.location,
+      draft.employmentType,
+      draft.currency,
+      draft.payPeriod,
+      draft.fixedPayPaise,
+      draft.variablePayPaise,
+      draft.joiningBonusPaise,
+      draft.equityValuePaise,
+      ctcTotalPaise,
+      draft.joiningDate,
+      documentId,
+      contentHash,
+      now,
+    );
+
+    db.prepare(
+      `UPDATE offers
+          SET current_version_id = ?,
+              role_title = ?,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(versionId, draft.roleTitle, now, offer.id);
+
+    appendAudit(db, {
+      actorUserId: actor.id,
+      actorRole: actor.platform_role,
+      action: "OFFER_REVISION_PUBLISHED",
+      entityType: "offer",
+      entityId: offer.id,
+      payload: {
+        reference: offer.reference,
+        versionNo: nextVersionNo,
+        versionId,
+        joiningDate: draft.joiningDate,
+        ctcTotalPaise,
+      },
+    });
+
+    db.prepare(
+      `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
+       VALUES (?, ?, 'OFFER_REVISION', ?, ?, ?, ?)`,
+    ).run(
+      `notif-${randomUUID()}`,
+      offer.candidate_user_id,
+      `${offer.reference} revised to v${nextVersionNo}`,
+      `${offer.org_name} published v${nextVersionNo} for ${offer.reference} (joining ${draft.joiningDate}).`,
+      `/app/offers/${offer.id}`,
+      now,
+    );
+  });
+
+  return { ok: true, versionId, versionNo: nextVersionNo, ctcTotalPaise };
 }

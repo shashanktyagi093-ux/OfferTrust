@@ -4,6 +4,41 @@ export type OrgRole = "RECRUITER" | "HR" | "ADMIN";
 
 export type ApprovalStatus = "PENDING" | "APPROVED" | "SUSPENDED";
 
+export type OfferStatus =
+  | "OFFERED"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "WITHDRAWN"
+  | "JOINED";
+
+export type VerificationStatus =
+  | "PENDING_VERIFICATION"
+  | "VERIFIED"
+  | "REJECTED"
+  | "EXPIRED";
+
+export const SHAREABLE_FIELDS = [
+  "company",
+  "role_title",
+  "ctc_total",
+  "fixed_pay",
+  "variable_pay",
+  "joining_date",
+  "status",
+] as const;
+
+export type ShareableField = (typeof SHAREABLE_FIELDS)[number];
+
+export const SHAREABLE_FIELD_LABELS: Record<ShareableField, string> = {
+  company: "Issuing company",
+  role_title: "Role & location",
+  ctc_total: "Total CTC",
+  fixed_pay: "Fixed pay",
+  variable_pay: "Variable pay",
+  joining_date: "Joining date",
+  status: "Offer status",
+};
+
 export interface UserRow {
   id: string;
   email: string;

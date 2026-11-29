@@ -1,7 +1,16 @@
 import Link from "next/link";
 
+import { AuditChainVerifier } from "@/components/audit-chain-verifier";
+import { NotificationsPanel } from "@/components/notifications-panel";
+import { SubmissionInspector } from "@/components/submission-inspector";
 import { PageHeader, EmptyState, SectionTitle, Stat } from "@/components/ui";
+import { verifyAuditChain } from "@/lib/audit";
 import { primaryMembership, requireUser } from "@/lib/auth";
+import {
+  countInactiveGrantsForOrg,
+  listSharedOffersForOrg,
+} from "@/lib/consent";
+import { getDb } from "@/lib/db";
 import { formatPaise } from "@/lib/money";
 import { listOffersForOrg } from "@/lib/offers";
 import {
@@ -9,8 +18,10 @@ import {
   getOrganization,
   listDocumentsForOrg,
   listMembersForOrg,
+  listNotificationsForUser,
 } from "@/lib/queries";
 import { formatDate, formatDateTime } from "@/lib/time";
+import { listOrgVerificationQueue } from "@/lib/verification";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +48,14 @@ const ISSUE_ERRORS: Record<string, string> = {
 export default async function HrHome({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; issued?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    issued?: string;
+    verified?: string;
+    verifyError?: string;
+    accessRequested?: string;
+    accessError?: string;
+  }>;
 }) {
   const user = await requireUser(["HR"]);
   const membership = primaryMembership(user);
@@ -63,6 +81,11 @@ export default async function HrHome({
   const documents = listDocumentsForOrg(org.id);
   const members = listMembersForOrg(org.id);
   const offers = listOffersForOrg(org.id);
+  const verificationQueue = listOrgVerificationQueue(org.id);
+  const sharedOffers = listSharedOffersForOrg(org.id);
+  const inactiveGrantsCount = countInactiveGrantsForOrg(org.id);
+  const notifications = listNotificationsForUser(user.id);
+  const auditCheck = verifyAuditChain(getDb());
   const issuers = members.filter((member) => member.is_authorized_issuer === 1);
   const latestDecision = getLatestApproval(org.id);
   const canIssue =
@@ -429,6 +452,13 @@ export default async function HrHome({
             </ul>
           </div>
 
+          <AuditChainVerifier
+            initialValid={auditCheck.valid}
+            initialEntries={auditCheck.entries}
+          />
+
+          <NotificationsPanel notifications={notifications} returnTo="/hr" />
+
           <div className="ot-card bg-paper/70 p-4">
             <p className="ot-label">Isolation check</p>
             <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
@@ -439,6 +469,324 @@ export default async function HrHome({
           </div>
         </aside>
       </div>
+
+      {/* Candidate Letter Verification Queue (Phases 4 & 5) */}
+      <section className="space-y-4 border-t border-line pt-8">
+        <SectionTitle
+          title="Candidate verification queue"
+          hint={`${verificationQueue.length} submission${verificationQueue.length === 1 ? "" : "s"} · extracted evidence & discrepancy checks`}
+        />
+
+        {params.verified ? (
+          <div
+            role="status"
+            className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+          >
+            Verification decision recorded:{" "}
+            <span className="font-semibold">{params.verified}</span>.
+          </div>
+        ) : null}
+
+        {params.verifyError ? (
+          <div
+            role="alert"
+            className="ot-card border-warn/30 bg-warn-soft/70 px-4 py-3 text-[13px] text-warn"
+          >
+            Verification decision failed ({params.verifyError}).
+          </div>
+        ) : null}
+
+        {verificationQueue.length === 0 ? (
+          <EmptyState
+            title="No candidate submissions for your organization yet"
+            body="When a candidate uploads an offer letter naming your organization, extracted terms, duplicate flags, and discrepancies appear here."
+          />
+        ) : (
+          <ul className="space-y-4">
+            {verificationQueue.map((item) => (
+              <li key={item.id} className="ot-card space-y-4 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[15px] font-medium">
+                        {item.candidate_name}
+                      </span>
+                      <span className="ot-mono text-[11.5px] text-muted">
+                        {item.claimed_reference ?? "No ref"}
+                      </span>
+                      <span
+                        className={
+                          item.verification_status === "VERIFIED"
+                            ? "ot-pill-ok"
+                            : item.verification_status === "PENDING_VERIFICATION"
+                              ? "ot-pill-warn"
+                              : "ot-pill-neutral"
+                        }
+                      >
+                        {item.verification_status}
+                      </span>
+                      {item.is_duplicate ? (
+                        <span className="ot-pill-warn">Duplicate upload</span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-[12px] text-muted">
+                      {item.candidate_email} · {item.filename} · uploaded{" "}
+                      {formatDateTime(item.created_at)}
+                    </p>
+                  </div>
+                  {item.matched_offer_id ? (
+                    <Link
+                      href={`/hr/offers/${item.matched_offer_id}`}
+                      className="ot-btn-ghost"
+                    >
+                      Official record →
+                    </Link>
+                  ) : null}
+                </div>
+
+                {item.discrepancies.length > 0 ? (
+                  <div className="rounded-xl border border-warn/30 bg-warn-soft/60 p-3.5 text-[12.5px]">
+                    <p className="font-semibold text-warn">
+                      Discrepancies against official record ({item.discrepancies.length})
+                    </p>
+                    <ul className="mt-2 space-y-2">
+                      {item.discrepancies.map((d) => (
+                        <li key={d.field} className="border-t border-warn/20 pt-2 first:border-t-0 first:pt-0">
+                          <p className="font-medium text-ink">
+                            {d.field}: official{" "}
+                            <span className="ot-mono text-verify">{d.officialValue}</span>{" "}
+                            vs. PDF{" "}
+                            <span className="ot-mono text-warn">{d.claimedValue}</span>
+                          </p>
+                          {d.excerpt ? (
+                            <p className="ot-mono mt-0.5 text-[11px] text-muted">
+                              Page {d.page ?? "?"}: &ldquo;{d.excerpt}&rdquo;
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : item.matched_offer_id && item.extracted?.status === "EXTRACTED" ? (
+                  <p className="rounded-xl border border-verify/25 bg-verify-soft/50 px-3.5 py-2 text-[12px] text-verify">
+                    Extracted terms match the official {item.claimed_reference} record.
+                  </p>
+                ) : null}
+
+                <SubmissionInspector
+                  submissionId={item.id}
+                  assessment={item.assessment}
+                  evidence={item.extracted?.evidence ?? []}
+                />
+
+                {org.approval_status === "APPROVED" &&
+                (membership.org_role === "HR" || membership.org_role === "ADMIN") ? (
+                  <form
+                    action={`/api/hr/submissions/${item.id}/verify`}
+                    method="post"
+                    className="flex flex-wrap items-end gap-2.5 border-t border-line pt-3"
+                  >
+                    <div className="min-w-[220px] flex-1">
+                      <label
+                        htmlFor={`reason-${item.id}`}
+                        className="block text-[11px] font-medium text-muted"
+                      >
+                        Verification reason (min 5 chars)
+                      </label>
+                      <input
+                        id={`reason-${item.id}`}
+                        name="reason"
+                        type="text"
+                        required
+                        minLength={5}
+                        placeholder="e.g. Matches official OT-001 v1 terms"
+                        className="ot-input mt-1"
+                      />
+                    </div>
+                    <select
+                      name="decision"
+                      defaultValue={item.discrepancies.length > 0 ? "REJECTED" : "VERIFIED"}
+                      className="ot-input w-auto"
+                    >
+                      <option value="VERIFIED">Verify</option>
+                      <option value="REJECTED">Reject</option>
+                      <option value="EXPIRED">Mark Expired</option>
+                    </select>
+                    <button type="submit" className="ot-btn-primary">
+                      Record decision
+                    </button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Consent-Gated Candidate Offers Shared With This Org (Phase 6) */}
+      <section className="space-y-4 border-t border-line pt-8">
+        <SectionTitle
+          title={`Offers shared with ${org.name}`}
+          hint="Consent-gated · only candidate-approved fields are returned"
+        />
+
+        {params.accessRequested === "1" ? (
+          <div
+            role="status"
+            className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+          >
+            Access request sent to the candidate. Shared fields will appear here
+            once they grant consent.
+          </div>
+        ) : null}
+
+        {params.accessError ? (
+          <div
+            role="alert"
+            className="ot-card border-warn/30 bg-warn-soft/70 px-4 py-3 text-[13px] text-warn"
+          >
+            Access request failed ({params.accessError}).
+          </div>
+        ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-[1.35fr_0.85fr]">
+          <div>
+            {sharedOffers.length === 0 ? (
+              <EmptyState
+                title={
+                  inactiveGrantsCount > 0
+                    ? "Previously shared offer access was revoked or expired"
+                    : "No candidate has shared an offer with your organization"
+                }
+                body={
+                  inactiveGrantsCount > 0
+                    ? "The candidate revoked or expired prior access. Private fields and letters are no longer returned."
+                    : "Request access on the right. Once a candidate approves specific fields, only those permitted fields appear here."
+                }
+              />
+            ) : (
+              <ul className="space-y-3">
+                {sharedOffers.map((item) => (
+                  <li key={item.grant_id} className="ot-card space-y-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[14px] font-medium">
+                          {item.candidate_name}{" "}
+                          <span className="ot-mono text-[11px] text-muted">
+                            ({item.candidate_email})
+                          </span>
+                        </p>
+                        <p className="ot-mono text-[11px] text-muted">
+                          {item.offer_reference} · v{item.version_no} · expires{" "}
+                          {formatDate(item.expires_at)}
+                        </p>
+                      </div>
+                      {item.is_superseded ? (
+                        <span className="ot-pill-warn">
+                          v{item.version_no} superseded
+                        </span>
+                      ) : (
+                        <span className="ot-pill-ok">Verified share</span>
+                      )}
+                    </div>
+
+                    <dl className="grid gap-2 sm:grid-cols-3">
+                      {item.company !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Company</dt>
+                          <dd className="font-medium">{item.company}</dd>
+                        </div>
+                      ) : null}
+                      {item.role_title !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Role</dt>
+                          <dd className="font-medium">{item.role_title}</dd>
+                        </div>
+                      ) : null}
+                      {item.ctc_total !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Total CTC</dt>
+                          <dd className="font-medium">{item.ctc_total}</dd>
+                        </div>
+                      ) : null}
+                      {item.fixed_pay !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Fixed pay</dt>
+                          <dd className="font-medium">{item.fixed_pay}</dd>
+                        </div>
+                      ) : null}
+                      {item.variable_pay !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Variable pay</dt>
+                          <dd className="font-medium">{item.variable_pay}</dd>
+                        </div>
+                      ) : null}
+                      {item.joining_date !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Joining date</dt>
+                          <dd className="font-medium">
+                            {formatDate(item.joining_date)}
+                          </dd>
+                        </div>
+                      ) : null}
+                      {item.status !== null ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
+                          <dt className="text-muted">Status</dt>
+                          <dd className="font-medium">{item.status}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <form
+            action="/api/hr/access-requests"
+            method="post"
+            className="ot-card space-y-3.5 p-4 self-start"
+          >
+            <p className="ot-label">Request candidate offer check</p>
+            <div>
+              <label
+                htmlFor="req_candidate_email"
+                className="block text-[12px] font-medium"
+              >
+                Candidate email
+              </label>
+              <input
+                id="req_candidate_email"
+                name="candidate_email"
+                type="email"
+                required
+                defaultValue="aisha@demo.offertrust"
+                className="ot-input mt-1"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="req_purpose"
+                className="block text-[12px] font-medium"
+              >
+                Purpose
+              </label>
+              <input
+                id="req_purpose"
+                name="purpose"
+                type="text"
+                required
+                minLength={5}
+                defaultValue="Verify competing offer before final compensation call"
+                className="ot-input mt-1"
+              />
+            </div>
+            <button type="submit" className="ot-btn-primary w-full">
+              Send access request
+            </button>
+          </form>
+        </div>
+      </section>
     </div>
   );
 }

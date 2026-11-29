@@ -1,14 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 
-import { migrate } from "./migrations";
+import { MIGRATIONS, migrate } from "./migrations";
 import { DB_PATH, STORAGE_DIR } from "./paths";
 import { ensureSeed } from "./seed";
 
 export { DATA_DIR, DB_PATH, STORAGE_DIR } from "./paths";
 export { nowIso } from "./time";
 
-type GlobalWithDb = typeof globalThis & { __offertrustDb?: DatabaseSync };
+type GlobalWithDb = typeof globalThis & {
+  __offertrustDb?: DatabaseSync;
+  __offertrustMigrationCount?: number;
+};
 
 const globalStore = globalThis as GlobalWithDb;
 
@@ -18,7 +21,13 @@ const globalStore = globalThis as GlobalWithDb;
  * upgraded in place instead of being deleted.
  */
 export function getDb(): DatabaseSync {
-  if (globalStore.__offertrustDb) return globalStore.__offertrustDb;
+  if (globalStore.__offertrustDb) {
+    if (globalStore.__offertrustMigrationCount !== MIGRATIONS.length) {
+      migrate(globalStore.__offertrustDb);
+      globalStore.__offertrustMigrationCount = MIGRATIONS.length;
+    }
+    return globalStore.__offertrustDb;
+  }
 
   mkdirSync(STORAGE_DIR, { recursive: true });
 
@@ -31,6 +40,7 @@ export function getDb(): DatabaseSync {
   ensureSeed(db);
 
   globalStore.__offertrustDb = db;
+  globalStore.__offertrustMigrationCount = MIGRATIONS.length;
   return db;
 }
 

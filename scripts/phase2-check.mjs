@@ -10,7 +10,7 @@ import path from "node:path";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const PASSWORD = "demo1234";
-const DB_PATH = path.join(process.cwd(), "var", "offertrust.db");
+const DB_PATH = path.join(process.env.OFFERTRUST_DATA_DIR || path.join(process.cwd(), "var"), "offertrust.db");
 const DOC_ID = "doc-ot001-v1";
 
 const results = [];

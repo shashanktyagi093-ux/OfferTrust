@@ -170,6 +170,136 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 `;
 
+const MIGRATION_3_PHASE3_CANDIDATE_TRACKING = `
+-- Candidate response tracking on offers, kept separate from document
+-- verification and immutable offer_versions.
+ALTER TABLE offers ADD COLUMN candidate_response TEXT NOT NULL DEFAULT 'OFFERED';
+ALTER TABLE offers ADD COLUMN accepted_version_id TEXT REFERENCES offer_versions(id);
+ALTER TABLE offers ADD COLUMN response_updated_at TEXT;
+
+-- Candidate-uploaded offer letters start as PENDING_VERIFICATION.
+CREATE TABLE IF NOT EXISTS candidate_submissions (
+  id                  TEXT PRIMARY KEY,
+  candidate_user_id   TEXT NOT NULL REFERENCES users(id),
+  offer_id            TEXT REFERENCES offers(id),
+  claimed_company     TEXT NOT NULL,
+  claimed_reference   TEXT,
+  claimed_role_title  TEXT,
+  document_id         TEXT NOT NULL REFERENCES documents(id),
+  verification_status TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION'
+                      CHECK (verification_status IN ('PENDING_VERIFICATION','VERIFIED','REJECTED','EXPIRED')),
+  notes               TEXT,
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_submissions_candidate ON candidate_submissions(candidate_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_submissions_offer ON candidate_submissions(offer_id);
+`;
+
+const MIGRATION_4_PHASE4_5_VERIFICATION = `
+ALTER TABLE candidate_submissions ADD COLUMN is_duplicate INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE candidate_submissions ADD COLUMN duplicate_of_submission_id TEXT;
+
+CREATE TABLE IF NOT EXISTS submission_extractions (
+  id            TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL UNIQUE REFERENCES candidate_submissions(id),
+  status        TEXT NOT NULL CHECK (status IN ('EXTRACTED','FAILED','MANUAL_REVIEW')),
+  extracted_json TEXT NOT NULL,
+  provider      TEXT NOT NULL,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verification_decisions (
+  id                 TEXT PRIMARY KEY,
+  submission_id      TEXT NOT NULL REFERENCES candidate_submissions(id),
+  offer_id           TEXT REFERENCES offers(id),
+  decided_by_user_id TEXT NOT NULL REFERENCES users(id),
+  decision           TEXT NOT NULL CHECK (decision IN ('VERIFIED','REJECTED','EXPIRED')),
+  reason             TEXT NOT NULL,
+  discrepancies_json TEXT NOT NULL,
+  created_at         TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_verifications_submission ON verification_decisions(submission_id, created_at);
+`;
+
+const MIGRATION_5_PHASE6_CONSENT = `
+CREATE TABLE IF NOT EXISTS access_requests (
+  id                TEXT PRIMARY KEY,
+  requester_user_id TEXT NOT NULL REFERENCES users(id),
+  requester_org_id  TEXT NOT NULL REFERENCES organizations(id),
+  candidate_user_id TEXT NOT NULL REFERENCES users(id),
+  offer_id          TEXT REFERENCES offers(id),
+  purpose           TEXT NOT NULL,
+  status            TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','GRANTED','DECLINED')),
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_access_req_candidate ON access_requests(candidate_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_access_req_org ON access_requests(requester_org_id, created_at);
+
+CREATE TABLE IF NOT EXISTS consent_grants (
+  id                  TEXT PRIMARY KEY,
+  offer_id            TEXT NOT NULL REFERENCES offers(id),
+  version_id          TEXT NOT NULL REFERENCES offer_versions(id),
+  candidate_user_id   TEXT NOT NULL REFERENCES users(id),
+  recipient_org_id    TEXT NOT NULL REFERENCES organizations(id),
+  request_id          TEXT REFERENCES access_requests(id),
+  allowed_fields_json TEXT NOT NULL,
+  expires_at          TEXT NOT NULL,
+  revoked_at          TEXT,
+  created_at          TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_consent_candidate ON consent_grants(candidate_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_consent_recipient ON consent_grants(recipient_org_id, created_at);
+`;
+
+const MIGRATION_6_PHASE7_FRAUD = `
+CREATE TABLE IF NOT EXISTS fraud_reports (
+  id                       TEXT PRIMARY KEY,
+  reporter_user_id         TEXT NOT NULL REFERENCES users(id),
+  subject_type             TEXT NOT NULL CHECK (subject_type IN ('ORGANIZATION','USER','SUBMISSION')),
+  subject_org_id           TEXT REFERENCES organizations(id),
+  subject_user_id          TEXT REFERENCES users(id),
+  submission_id            TEXT REFERENCES candidate_submissions(id),
+  subject_label            TEXT NOT NULL,
+  category                 TEXT NOT NULL CHECK (category IN ('FAKE_LETTER','TAMPERED_COMPENSATION','IMPERSONATION','FEE_DEMAND','OTHER')),
+  evidence_text            TEXT NOT NULL,
+  status                   TEXT NOT NULL DEFAULT 'OPEN'
+                           CHECK (status IN ('OPEN','UNDER_REVIEW','CONFIRMED_BLACKLISTED','DISMISSED','APPEALED','APPEAL_RESOLVED')),
+  admin_decision_reason    TEXT,
+  decided_by_user_id       TEXT REFERENCES users(id),
+  decided_at               TEXT,
+  appeal_text              TEXT,
+  appealed_at              TEXT,
+  appeal_resolution_reason TEXT,
+  created_at               TEXT NOT NULL,
+  updated_at               TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_fraud_reporter ON fraud_reports(reporter_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_fraud_status ON fraud_reports(status, created_at);
+
+CREATE TABLE IF NOT EXISTS blacklist_entries (
+  id                 TEXT PRIMARY KEY,
+  subject_type       TEXT NOT NULL CHECK (subject_type IN ('ORGANIZATION','USER')),
+  subject_org_id     TEXT REFERENCES organizations(id),
+  subject_user_id    TEXT REFERENCES users(id),
+  subject_label      TEXT NOT NULL,
+  report_id          TEXT NOT NULL REFERENCES fraud_reports(id),
+  reason             TEXT NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','LIFTED')),
+  created_by_user_id TEXT NOT NULL REFERENCES users(id),
+  lifted_at          TEXT,
+  created_at         TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_blacklist_status ON blacklist_entries(status, created_at);
+`;
+
 interface Migration {
   version: number;
   name: string;
@@ -179,6 +309,10 @@ interface Migration {
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "phase1_foundation", sql: MIGRATION_1_PHASE1 },
   { version: 2, name: "phase2_official_offers", sql: MIGRATION_2_OFFICIAL_OFFERS },
+  { version: 3, name: "phase3_candidate_tracking", sql: MIGRATION_3_PHASE3_CANDIDATE_TRACKING },
+  { version: 4, name: "phase4_5_verification", sql: MIGRATION_4_PHASE4_5_VERIFICATION },
+  { version: 5, name: "phase6_consent", sql: MIGRATION_5_PHASE6_CONSENT },
+  { version: 6, name: "phase7_fraud_blacklist", sql: MIGRATION_6_PHASE7_FRAUD },
 ];
 
 export function migrate(db: DatabaseSync): void {

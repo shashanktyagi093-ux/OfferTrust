@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // The demo stores encrypted-at-rest-by-permission PDFs on the local disk and
+  // The demo stores access-controlled PDFs on the local disk and
   // uses Node's built-in SQLite driver. Keep these out of the bundler.
   serverExternalPackages: ["pdf-lib"],
   experimental: {

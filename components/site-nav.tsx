@@ -7,35 +7,46 @@ function Mark() {
   return (
     <span
       aria-hidden
-      className="grid size-7 place-items-center rounded-md bg-ink text-white"
+      className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#191336] to-[#0d3b36] text-white shadow-sm ring-1 ring-black/10"
     >
-      <svg viewBox="0 0 20 20" className="size-4" fill="none">
+      <svg viewBox="0 0 24 24" className="size-4.5" fill="none">
         <path
-          d="M10 2.6 16 4.8v5.1c0 3.4-2.3 6.2-6 7.5-3.7-1.3-6-4.1-6-7.5V4.8L10 2.6Z"
+          d="M12 3.2 19.2 6v5.7c0 4.1-2.8 7.5-7.2 9.1-4.4-1.6-7.2-5-7.2-9.1V6L12 3.2Z"
           stroke="currentColor"
-          strokeWidth="1.4"
+          strokeWidth="1.5"
           strokeLinejoin="round"
         />
         <path
-          d="m7.3 9.9 1.9 1.9 3.6-3.7"
-          stroke="currentColor"
-          strokeWidth="1.4"
+          d="m8.6 12.2 2.3 2.3 4.6-4.7"
+          stroke="#5eead4"
+          strokeWidth="1.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        <circle cx="12" cy="3.2" r="1.2" fill="#5eead4" />
       </svg>
     </span>
   );
 }
 
 const NAV_BY_ROLE: Record<SessionUser["platform_role"], Array<{ href: string; label: string }>> = {
-  CANDIDATE: [{ href: "/app", label: "My offers" }],
+  CANDIDATE: [
+    { href: "/app", label: "My offers" },
+    { href: "/transparency", label: "Benchmarks" },
+  ],
   HR: [
     { href: "/hr", label: "Overview" },
     { href: "/hr#letters", label: "Letters" },
+    { href: "/transparency", label: "Benchmarks" },
   ],
-  ADMIN: [{ href: "/admin", label: "Organizations" }],
-  COORDINATOR: [{ href: "/coordinator", label: "Placements" }],
+  ADMIN: [
+    { href: "/admin", label: "Organizations" },
+    { href: "/transparency", label: "Benchmarks" },
+  ],
+  COORDINATOR: [
+    { href: "/coordinator", label: "Placements" },
+    { href: "/transparency", label: "Benchmarks" },
+  ],
 };
 
 export function SiteNav({ user }: { user: SessionUser | null }) {
@@ -69,14 +80,15 @@ export function SiteNav({ user }: { user: SessionUser | null }) {
               {link.label}
             </Link>
           ))}
+          <Link
+            href="/demo"
+            className="rounded-full px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:bg-neutral-soft hover:text-ink"
+          >
+            Demo
+          </Link>
         </nav>
 
         <div className="ml-auto flex items-center gap-2.5">
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-muted sm:inline-flex">
-            <span className="size-1.5 rounded-full bg-verify" />
-            Local demo data
-          </span>
-
           {user ? (
             <>
               <span className="hidden text-right sm:block">
@@ -104,7 +116,7 @@ export function SiteNav({ user }: { user: SessionUser | null }) {
             </>
           ) : (
             <Link
-              href="/sign-in"
+              href="/sign-in#sign-in-section"
               className="rounded-full bg-ink px-3.5 py-1.5 text-[12px] font-medium text-white no-underline transition-colors hover:bg-ink-soft"
             >
               Sign in

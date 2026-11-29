@@ -14,7 +14,12 @@
     "db:reset": "node scripts/reset.mjs",
     "db:fixture": "node scripts/make-fixture.mjs",
     "check:phase1": "node scripts/phase1-check.mjs",
-    "check:phase2": "node scripts/phase2-check.mjs"
+    "check:phase2": "node scripts/phase2-check.mjs",
+    "check:phase3": "node scripts/phase3-check.mjs",
+    "check:phase4-5": "node scripts/phase4-5-check.mjs",
+    "check:phase6": "node scripts/phase6-check.mjs",
+    "check:phase7": "node scripts/phase7-check.mjs",
+    "check:all": "node scripts/check-all.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { OfferTerms } from "@/components/offer-terms";
+import { RevisionTimeline } from "@/components/revision-timeline";
 import { PageHeader, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listAuditForEntity } from "@/lib/audit";
 import { getDb } from "@/lib/db";
+import { formatRupeesPlain } from "@/lib/money";
 import { getOfferDetail } from "@/lib/offers";
 import { formatDateTime } from "@/lib/time";
 
@@ -13,11 +15,14 @@ export const dynamic = "force-dynamic";
 
 export default async function HrOfferDetail({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ status?: string; revised?: string; error?: string }>;
 }) {
   const user = await requireUser(["HR"]);
   const { id } = await params;
+  const query = await searchParams;
   const offer = getOfferDetail(id);
 
   if (!offer) notFound();
@@ -42,7 +47,10 @@ export default async function HrOfferDetail({
         description={`${offer.candidate_name} (${offer.candidate_email}) · ${offer.org_name}. This record is the source of truth for later comparisons.`}
         actions={
           <>
-            <span className="ot-pill-neutral">{offer.status}</span>
+            <span className="ot-pill-neutral">
+              {offer.status}
+              {offer.accepted_version_no ? ` · v${offer.accepted_version_no}` : ""}
+            </span>
             {offer.document ? (
               <a
                 href={`/api/documents/${offer.document.id}`}
@@ -57,47 +65,152 @@ export default async function HrOfferDetail({
         }
       />
 
+      {query.status ? (
+        <div
+          role="status"
+          className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+        >
+          Offer status updated to{" "}
+          <span className="font-semibold">{query.status}</span>.
+        </div>
+      ) : null}
+
+      {query.revised ? (
+        <div
+          role="status"
+          className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+        >
+          Published revision{" "}
+          <span className="font-semibold">{query.revised}</span> and notified the
+          candidate.
+        </div>
+      ) : null}
+
+      {query.error ? (
+        <div
+          role="alert"
+          className="ot-card border-warn/30 bg-warn-soft/70 px-4 py-3 text-[13px] text-warn"
+        >
+          Status update failed ({query.error}).
+        </div>
+      ) : null}
+
+      {offer.status === "OFFERED" || offer.status === "ACCEPTED" ? (
+        <div className="ot-card flex flex-wrap items-center justify-between gap-4 p-4">
+          <div>
+            <p className="ot-label">HR lifecycle action</p>
+            <p className="mt-1 text-[13px] text-muted">
+              {offer.status === "ACCEPTED"
+                ? `Candidate accepted v${offer.accepted_version_no ?? current.version_no}. Confirm once they join.`
+                : "Offer is open with the candidate."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {offer.status === "ACCEPTED" ? (
+              <form action={`/api/hr/offers/${offer.id}/status`} method="post">
+                <input type="hidden" name="status" value="JOINED" />
+                <button type="submit" className="ot-btn-primary">
+                  Mark as Joined
+                </button>
+              </form>
+            ) : null}
+            {offer.status === "OFFERED" ? (
+              <form action={`/api/hr/offers/${offer.id}/status`} method="post">
+                <input type="hidden" name="status" value="WITHDRAWN" />
+                <button type="submit" className="ot-btn-ghost">
+                  Withdraw offer
+                </button>
+              </form>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <OfferTerms version={current} />
 
       <div className="grid gap-6 lg:grid-cols-[1.55fr_0.85fr]">
-        <section>
-          <SectionTitle title="Published versions" hint="Newest first" />
-          <ol className="space-y-2.5">
-            {[...offer.versions].reverse().map((version) => (
-              <li key={version.id} className="ot-card p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="ot-mono text-[11px] text-muted">
-                      v{version.version_no} ·{" "}
-                      {version.id === offer.current_version_id
-                        ? "current"
-                        : "historical"}
-                    </p>
-                    <p className="mt-1 text-[13.5px] font-medium">
-                      {version.role_title}
-                    </p>
-                    <p className="text-[11.5px] text-muted">
-                      {version.issued_by_name} · {formatDateTime(version.issued_at)}
-                    </p>
-                  </div>
-                  <span
-                    className={
-                      version.id === offer.current_version_id
-                        ? "ot-pill-ok"
-                        : "ot-pill-neutral"
-                    }
-                  >
-                    {version.id === offer.current_version_id
-                      ? "Current"
-                      : "Superseded"}
-                  </span>
+        <section className="space-y-7">
+          <div>
+            <SectionTitle title="Revised offer timeline" hint="Newest first" />
+            <RevisionTimeline
+              versions={offer.versions}
+              currentVersionId={offer.current_version_id}
+              acceptedVersionId={offer.accepted_version_id}
+              showHashes
+            />
+          </div>
+
+          <div>
+            <SectionTitle
+              title={`Publish revision (v${current.version_no + 1})`}
+              hint="Creates an immutable new version and updates the current pointer"
+            />
+            <form
+              action={`/api/hr/offers/${offer.id}/revise`}
+              method="post"
+              className="ot-card space-y-4 p-5"
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="rev-role" className="block text-[12px] font-medium">
+                    Role title
+                  </label>
+                  <input
+                    id="rev-role"
+                    name="role_title"
+                    type="text"
+                    defaultValue={current.role_title}
+                    className="ot-input mt-1.5"
+                  />
                 </div>
-                <p className="ot-mono mt-2 border-t border-line pt-2 text-[10px] break-all text-muted">
-                  {version.content_hash}
-                </p>
-              </li>
-            ))}
-          </ol>
+                <div>
+                  <label htmlFor="rev-joining" className="block text-[12px] font-medium">
+                    Joining date
+                  </label>
+                  <input
+                    id="rev-joining"
+                    name="joining_date"
+                    type="date"
+                    defaultValue={current.joining_date}
+                    className="ot-input mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="rev-fixed" className="block text-[12px] font-medium">
+                    Fixed pay ({current.currency})
+                  </label>
+                  <input
+                    id="rev-fixed"
+                    name="fixed_pay"
+                    type="text"
+                    defaultValue={formatRupeesPlain(current.fixed_pay_paise)}
+                    className="ot-input mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="rev-variable" className="block text-[12px] font-medium">
+                    Variable pay ({current.currency})
+                  </label>
+                  <input
+                    id="rev-variable"
+                    name="variable_pay"
+                    type="text"
+                    defaultValue={formatRupeesPlain(current.variable_pay_paise)}
+                    className="ot-input mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button type="submit" className="ot-btn-primary">
+                  Publish v{current.version_no + 1}
+                </button>
+              </div>
+            </form>
+          </div>
         </section>
 
         <aside className="space-y-4">

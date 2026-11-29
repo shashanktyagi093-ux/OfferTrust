@@ -1,5 +1,12 @@
-import { PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { AuditChainVerifier } from "@/components/audit-chain-verifier";
+import { EmptyState, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { verifyAuditChain } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import {
+  listBlacklistEntries,
+  listFraudReportsForAdmin,
+} from "@/lib/fraud";
 import { getLatestApproval, listOrganizations, platformStats } from "@/lib/queries";
 import { formatDateTime } from "@/lib/time";
 
@@ -25,12 +32,21 @@ const DECISION_ERRORS: Record<string, string> = {
 export default async function AdminHome({
   searchParams,
 }: {
-  searchParams: Promise<{ decision?: string; error?: string }>;
+  searchParams: Promise<{
+    decision?: string;
+    error?: string;
+    fraudDecision?: string;
+    appealResolved?: string;
+    fraudError?: string;
+  }>;
 }) {
   await requireUser(["ADMIN"]);
   const params = await searchParams;
   const organizations = listOrganizations();
   const stats = platformStats();
+  const fraudReports = listFraudReportsForAdmin();
+  const blacklist = listBlacklistEntries();
+  const auditCheck = verifyAuditChain(getDb());
 
   return (
     <div className="space-y-8">
@@ -67,6 +83,11 @@ export default async function AdminHome({
         <Stat label="Offer records" value={stats.offers} hint="Issuer-confirmed" />
         <Stat label="Private documents" value={stats.documents} hint="Not publicly reachable" />
       </div>
+
+      <AuditChainVerifier
+        initialValid={auditCheck.valid}
+        initialEntries={auditCheck.entries}
+      />
 
       <section>
         <SectionTitle title="Organizations" hint="Pending first, then approved" />
@@ -182,6 +203,214 @@ export default async function AdminHome({
         document always requires ownership or an HR seat in the issuing
         organization.
       </div>
+
+      {/* Fraud Investigation & Appeals Queue (Phase 7) */}
+      <section className="space-y-4 border-t border-line pt-8">
+        <SectionTitle
+          title="Fraud investigation queue"
+          hint={`${fraudReports.length} report${fraudReports.length === 1 ? "" : "s"} · review evidence before blacklisting`}
+        />
+
+        {params.fraudDecision ? (
+          <div
+            role="status"
+            className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+          >
+            Fraud decision recorded:{" "}
+            <span className="font-semibold">{params.fraudDecision}</span>.
+          </div>
+        ) : null}
+
+        {params.appealResolved ? (
+          <div
+            role="status"
+            className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-[13px] text-verify"
+          >
+            Appeal resolved:{" "}
+            <span className="font-semibold">{params.appealResolved}</span>.
+          </div>
+        ) : null}
+
+        {params.fraudError ? (
+          <div
+            role="alert"
+            className="ot-card border-warn/30 bg-warn-soft/70 px-4 py-3 text-[13px] text-warn"
+          >
+            Could not record fraud decision ({params.fraudError}).
+          </div>
+        ) : null}
+
+        {fraudReports.length === 0 ? (
+          <EmptyState
+            title="No fraud reports filed"
+            body="Reports submitted by candidates or HR appear here for investigation and blacklist decisions."
+          />
+        ) : (
+          <ul className="space-y-3">
+            {fraudReports.map((rep) => (
+              <li key={rep.id} className="ot-card space-y-3 p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[15px] font-medium">
+                        {rep.subject_label}
+                      </span>
+                      <span className="ot-mono text-[11px] text-muted">
+                        {rep.category}
+                      </span>
+                      <span
+                        className={
+                          rep.status === "CONFIRMED_BLACKLISTED"
+                            ? "ot-pill-warn"
+                            : rep.status === "APPEAL_RESOLVED"
+                              ? "ot-pill-ok"
+                              : "ot-pill-neutral"
+                        }
+                      >
+                        {rep.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] text-muted">
+                      Reported by {rep.reporter_name} ({rep.reporter_email}) ·{" "}
+                      {formatDateTime(rep.created_at)}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="rounded-xl bg-paper p-3 text-[12.5px] leading-relaxed text-ink">
+                  {rep.evidence_text}
+                </p>
+
+                {rep.admin_decision_reason ? (
+                  <p className="text-[12px] text-muted">
+                    <span className="font-medium text-ink">Decision reason:</span>{" "}
+                    {rep.admin_decision_reason}
+                  </p>
+                ) : null}
+
+                {rep.appeal_text ? (
+                  <p className="rounded-xl border border-warn/30 bg-warn-soft/50 p-3 text-[12.5px]">
+                    <span className="font-semibold">Appeal submitted:</span>{" "}
+                    {rep.appeal_text}
+                  </p>
+                ) : null}
+
+                {rep.status === "OPEN" || rep.status === "UNDER_REVIEW" ? (
+                  <form
+                    action={`/api/admin/reports/${rep.id}/decision`}
+                    method="post"
+                    className="flex flex-wrap items-end gap-2.5 border-t border-line pt-3"
+                  >
+                    <div className="min-w-[220px] flex-1">
+                      <label className="block text-[11px] font-medium text-muted">
+                        Investigation reason (min 10 chars)
+                      </label>
+                      <input
+                        name="reason"
+                        type="text"
+                        required
+                        minLength={10}
+                        placeholder="e.g. Confirmed tampered CTC against official issuer record"
+                        className="ot-input mt-1"
+                      />
+                    </div>
+                    <select
+                      name="decision"
+                      defaultValue="CONFIRMED_BLACKLISTED"
+                      className="ot-input w-auto"
+                    >
+                      <option value="UNDER_REVIEW">Mark under review</option>
+                      <option value="CONFIRMED_BLACKLISTED">
+                        Confirm &amp; Blacklist
+                      </option>
+                      <option value="DISMISSED">Dismiss</option>
+                    </select>
+                    <button type="submit" className="ot-btn-primary">
+                      Record decision
+                    </button>
+                  </form>
+                ) : null}
+
+                {rep.status === "APPEALED" ? (
+                  <form
+                    action={`/api/admin/reports/${rep.id}/appeal`}
+                    method="post"
+                    className="flex flex-wrap items-end gap-2.5 border-t border-line pt-3"
+                  >
+                    <div className="min-w-[220px] flex-1">
+                      <label className="block text-[11px] font-medium text-muted">
+                        Appeal resolution reason (min 10 chars)
+                      </label>
+                      <input
+                        name="resolution_reason"
+                        type="text"
+                        required
+                        minLength={10}
+                        placeholder="e.g. Reviewed supporting documents and lifted blacklist"
+                        className="ot-input mt-1"
+                      />
+                    </div>
+                    <select
+                      name="outcome"
+                      defaultValue="LIFT_BLACKLIST"
+                      className="ot-input w-auto"
+                    >
+                      <option value="LIFT_BLACKLIST">Lift blacklist</option>
+                      <option value="UPHOLD">Uphold decision</option>
+                    </select>
+                    <button type="submit" className="ot-btn-primary">
+                      Resolve appeal
+                    </button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Blacklist Registry */}
+      <section className="space-y-3 border-t border-line pt-8">
+        <SectionTitle
+          title="Blacklist registry"
+          hint={`${blacklist.filter((b) => b.status === "ACTIVE").length} active · backed by verified decisions`}
+        />
+        {blacklist.length === 0 ? (
+          <EmptyState
+            title="No blacklist entries"
+            body="Confirmed fraud decisions create a traceable blacklist entry here."
+          />
+        ) : (
+          <ul className="space-y-2.5">
+            {blacklist.map((entry) => (
+              <li
+                key={entry.id}
+                className="ot-card flex flex-wrap items-center justify-between gap-3 p-4"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{entry.subject_label}</span>
+                    <span className="ot-mono text-[11px] text-muted">
+                      {entry.subject_type}
+                    </span>
+                    <span
+                      className={
+                        entry.status === "ACTIVE" ? "ot-pill-warn" : "ot-pill-ok"
+                      }
+                    >
+                      {entry.status}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[12px] text-muted">{entry.reason}</p>
+                </div>
+                <span className="text-[11px] text-muted">
+                  By {entry.created_by_name} · {formatDateTime(entry.created_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
