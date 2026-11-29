@@ -81,8 +81,8 @@ export default async function LandingPage() {
 
           <dl className="mt-9 grid max-w-md grid-cols-3 gap-4 border-t border-line pt-5">
             {[
-              ["1", "official version"],
-              ["2", "organizations"],
+              ["3", "organizations"],
+              ["1", "private letter"],
               ["0", "documents shared"],
             ].map(([value, label]) => (
               <div key={label}>
@@ -107,7 +107,7 @@ export default async function LandingPage() {
               </div>
               <span className="ot-pill-ok">
                 <span className="size-1.5 rounded-full bg-verify" />
-                Issued by company
+                Private by default
               </span>
             </div>
 
@@ -116,7 +116,7 @@ export default async function LandingPage() {
                 ["Issuer", "Nexora Labs"],
                 ["Candidate", "Aisha Rahman"],
                 ["Role", "Software Engineer (SDE-1)"],
-                ["Version", "v1 - 12 Nov 2026"],
+                ["Reference", "OT-001"],
                 ["Letter", "OT-001-v1.pdf - stored privately"],
               ].map(([label, value]) => (
                 <div

@@ -89,6 +89,16 @@ export function ensureSeed(db: DatabaseSync): void {
       "https://zephyrsystems.example",
       createdAt,
     );
+    // Third organization exists only so the admin approval workflow can be
+    // demonstrated without disturbing the Zephyr privacy fixture.
+    insertOrg.run(
+      "org-fintrail",
+      "Fintrail",
+      "fintrail",
+      "PENDING",
+      "https://fintrail.example",
+      createdAt,
+    );
 
     const insertUser = db.prepare(
       `INSERT INTO users (id, email, name, password_hash, platform_role, created_at)
@@ -128,19 +138,9 @@ export function ensureSeed(db: DatabaseSync): void {
       createdAt,
     );
 
-    db.prepare(
-      `INSERT INTO offers (id, org_id, candidate_user_id, reference, role_title, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      "offer-ot001",
-      "org-nexora",
-      "user-aisha",
-      "OT-001",
-      "Software Engineer (SDE-1)",
-      "OFFERED",
-      createdAt,
-    );
-
+    // The letter Aisha received from Nexora. It is pre-staged on the issuing
+    // organization but not yet linked to an offer record - Phase 2 issuance
+    // attaches it to OT-001 v1.
     const bytes = readFileSync(fixturePath);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const storageKey = "doc-ot001-v1.pdf";
@@ -154,7 +154,7 @@ export function ensureSeed(db: DatabaseSync): void {
       "doc-ot001-v1",
       "user-aisha",
       "org-nexora",
-      "offer-ot001",
+      null,
       "OT-001-v1.pdf",
       "application/pdf",
       bytes.byteLength,

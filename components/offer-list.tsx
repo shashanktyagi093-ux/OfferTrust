@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { formatPaise } from "@/lib/money";
 import type { CandidateOfferRow } from "@/lib/queries";
 
 function formatBytes(bytes: number | null): string {
@@ -101,7 +103,7 @@ export function OfferList({ offers }: { offers: CandidateOfferRow[] }) {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="ot-mono text-[11px] text-muted">
-                        {offer.reference} · v1
+                        {offer.reference} · v{offer.version_no ?? 1}
                       </p>
                       <h3 className="mt-1 text-[15px] leading-snug font-semibold">
                         {offer.role_title ?? "Role not recorded"}
@@ -110,30 +112,50 @@ export function OfferList({ offers }: { offers: CandidateOfferRow[] }) {
                         {offer.org_name} · Issued {formatDate(offer.created_at)}
                       </p>
                     </div>
-                    <span className="ot-pill-neutral">
-                      {STATUS_LABEL[offer.status] ?? offer.status}
-                    </span>
+                    <div className="text-right">
+                      <span className="ot-pill-neutral">
+                        {STATUS_LABEL[offer.status] ?? offer.status}
+                      </span>
+                      {offer.ctc_total_paise ? (
+                        <>
+                          <p className="mt-1.5 font-serif text-[19px] leading-none font-semibold">
+                            {formatPaise(offer.ctc_total_paise)}
+                          </p>
+                          <p className="mt-1 text-[10px] tracking-wide text-muted uppercase">
+                            total CTC
+                          </p>
+                        </>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                     <p className="text-[11px] text-muted">
-                      Official letter · private PDF · {formatBytes(offer.byte_size)}
+                      {offer.joining_date
+                        ? `Joining ${formatDate(offer.joining_date)} · `
+                        : ""}
+                      private PDF · {formatBytes(offer.byte_size)}
                     </p>
-                    {offer.document_id ? (
-                      <a
-                        href={`/api/documents/${offer.document_id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ot-btn-ghost"
-                      >
-                        Open letter
-                        <span aria-hidden>↗</span>
-                      </a>
-                    ) : (
-                      <span className="text-[11.5px] text-muted">
-                        Letter not attached
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={`/app/offers/${offer.id}`} className="ot-btn-ghost">
+                        View record
+                      </Link>
+                      {offer.document_id ? (
+                        <a
+                          href={`/api/documents/${offer.document_id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ot-btn-ghost"
+                        >
+                          Open letter
+                          <span aria-hidden>↗</span>
+                        </a>
+                      ) : (
+                        <span className="text-[11.5px] text-muted">
+                          Letter not attached
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </li>
               ))}

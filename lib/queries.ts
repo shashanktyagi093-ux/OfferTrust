@@ -10,6 +10,9 @@ export interface CandidateOfferRow {
   org_name: string;
   org_slug: string;
   approval_status: ApprovalStatus;
+  version_no: number | null;
+  ctc_total_paise: number | null;
+  joining_date: string | null;
   document_id: string | null;
   filename: string | null;
   sha256: string | null;
@@ -21,19 +24,15 @@ export function listOffersForCandidate(
 ): CandidateOfferRow[] {
   const rows = getDb()
     .prepare(
-      `SELECT o.id, o.reference, o.role_title, o.status, o.created_at,
+      `SELECT o.id, o.reference, o.status, o.created_at,
               org.name AS org_name, org.slug AS org_slug,
               org.approval_status AS approval_status,
+              v.role_title, v.version_no, v.ctc_total_paise, v.joining_date,
               d.id AS document_id, d.filename, d.sha256, d.byte_size
          FROM offers o
          JOIN organizations org ON org.id = o.org_id
-         LEFT JOIN documents d
-           ON d.id = (
-                SELECT id FROM documents
-                 WHERE offer_id = o.id
-                 ORDER BY created_at ASC
-                 LIMIT 1
-              )
+         LEFT JOIN offer_versions v ON v.id = o.current_version_id
+         LEFT JOIN documents d ON d.id = v.document_id
         WHERE o.candidate_user_id = ?
         ORDER BY o.created_at DESC`,
     )
@@ -41,6 +40,37 @@ export function listOffersForCandidate(
 
   // node:sqlite returns null-prototype objects; React 19 can only serialize
   // plain objects across the server/client boundary.
+  return rows.map((row) => ({ ...row }));
+}
+
+export interface OwnerDocumentRow {
+  id: string;
+  filename: string;
+  sha256: string;
+  byte_size: number;
+  created_at: string;
+  org_name: string | null;
+}
+
+/**
+ * Letters the candidate holds that are not yet attached to an official offer
+ * record. Kept visible so the Phase 1 access demo still has something to open
+ * before an issuer publishes OT-001.
+ */
+export function listUnlinkedDocumentsForOwner(
+  userId: string,
+): OwnerDocumentRow[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT d.id, d.filename, d.sha256, d.byte_size, d.created_at,
+              org.name AS org_name
+         FROM documents d
+         LEFT JOIN organizations org ON org.id = d.org_id
+        WHERE d.owner_user_id = ? AND d.offer_id IS NULL
+        ORDER BY d.created_at ASC`,
+    )
+    .all(userId) as unknown as OwnerDocumentRow[];
+
   return rows.map((row) => ({ ...row }));
 }
 
@@ -163,4 +193,44 @@ export function getOrganization(id: string) {
         created_at: string;
       }
     | undefined;
+}
+
+export interface ApprovalRow {
+  id: string;
+  org_id: string;
+  decision: string;
+  reason: string;
+  created_at: string;
+  decided_by_name: string;
+}
+
+export function getLatestApproval(orgId: string): ApprovalRow | undefined {
+  const row = getDb()
+    .prepare(
+      `SELECT a.id, a.org_id, a.decision, a.reason, a.created_at,
+              u.name AS decided_by_name
+         FROM org_approvals a
+         JOIN users u ON u.id = a.decided_by_user_id
+        WHERE a.org_id = ?
+        ORDER BY a.created_at DESC
+        LIMIT 1`,
+    )
+    .get(orgId) as ApprovalRow | undefined;
+
+  return row ? { ...row } : undefined;
+}
+
+export function listApprovals(orgId: string): ApprovalRow[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT a.id, a.org_id, a.decision, a.reason, a.created_at,
+              u.name AS decided_by_name
+         FROM org_approvals a
+         JOIN users u ON u.id = a.decided_by_user_id
+        WHERE a.org_id = ?
+        ORDER BY a.created_at DESC`,
+    )
+    .all(orgId) as unknown as ApprovalRow[];
+
+  return rows.map((row) => ({ ...row }));
 }

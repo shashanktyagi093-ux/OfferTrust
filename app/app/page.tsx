@@ -3,7 +3,8 @@ import Link from "next/link";
 import { OfferList } from "@/components/offer-list";
 import { PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { listOffersForCandidate } from "@/lib/queries";
+import { listOffersForCandidate, listUnlinkedDocumentsForOwner } from "@/lib/queries";
+import { formatDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,12 @@ export const metadata = {
 export default async function CandidateHome() {
   const user = await requireUser(["CANDIDATE"]);
   const offers = listOffersForCandidate(user.id);
+  const unlinked = listUnlinkedDocumentsForOwner(user.id);
   const firstName = user.name.split(" ")[0];
-  const document = offers.find((offer) => offer.document_id) ?? null;
+  const letterName =
+    offers.find((offer) => offer.filename)?.filename ??
+    unlinked[0]?.filename ??
+    "the letter";
 
   return (
     <div className="space-y-8">
@@ -39,6 +44,44 @@ export default async function CandidateHome() {
             hint="Newest first · fictional data"
           />
           <OfferList offers={offers} />
+
+          {unlinked.length > 0 ? (
+            <div className="mt-7">
+              <SectionTitle
+                title="Letters on file"
+                hint="Not yet linked to an official record"
+              />
+              <ul className="space-y-2.5">
+                {unlinked.map((document) => (
+                  <li
+                    key={document.id}
+                    className="ot-card flex flex-wrap items-center justify-between gap-3 p-4"
+                  >
+                    <div>
+                      <p className="ot-mono text-[12px]">{document.filename}</p>
+                      <p className="mt-0.5 text-[11.5px] text-muted">
+                        {document.org_name ?? "Issuer not recorded"} · added{" "}
+                        {formatDate(document.created_at)} · private PDF
+                      </p>
+                    </div>
+                    <a
+                      href={`/api/documents/${document.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ot-btn-ghost"
+                    >
+                      Open letter <span aria-hidden>↗</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                This is the copy you received. It becomes an official record
+                once the issuing company publishes the offer - then it appears
+                under My offers with a version number.
+              </p>
+            </div>
+          ) : null}
         </section>
 
         <aside className="space-y-4">
@@ -46,10 +89,7 @@ export default async function CandidateHome() {
             <p className="ot-label">Access boundary</p>
             <p className="mt-2 text-[13px] leading-relaxed text-muted">
               Who can open{" "}
-              <span className="ot-mono text-ink">
-                {document?.filename ?? "the letter"}
-              </span>
-              :
+              <span className="ot-mono text-ink">{letterName}</span>:
             </p>
 
             <ul className="mt-3 space-y-0">
@@ -90,8 +130,8 @@ export default async function CandidateHome() {
           <div className="ot-card bg-paper/70 p-4">
             <p className="ot-label">Next on this screen</p>
             <p className="mt-2 text-[13px] leading-relaxed text-muted">
-              Phase 2 turns this into a two-sided record: Company A issues v1
-              here, and Phase 5 adds the revised offer timeline beside it.
+              Phase 5 adds the revised-offer timeline here: v1, v2, who
+              published each version, and exactly what changed.
             </p>
             <Link href="/" className="ot-link mt-3 inline-block text-[12px]">
               Back to the overview

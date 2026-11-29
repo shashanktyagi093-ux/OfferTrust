@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "db:reset": "node scripts/reset.mjs",
     "db:fixture": "node scripts/make-fixture.mjs",
-    "check:phase1": "node scripts/phase1-check.mjs"
+    "check:phase1": "node scripts/phase1-check.mjs",
+    "check:phase2": "node scripts/phase2-check.mjs"
   },
   "dependencies": {
     "next": "16.4.6",
