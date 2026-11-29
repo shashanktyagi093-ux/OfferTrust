@@ -6,6 +6,7 @@ import {
   type SharePreviewValues,
 } from "@/components/consent-share-builder";
 import { OfferTerms } from "@/components/offer-terms";
+import { ReceiptTokenPanel } from "@/components/receipt-token-panel";
 import { RevisionTimeline } from "@/components/revision-timeline";
 import { PageHeader, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -17,6 +18,7 @@ import {
 import { formatPaise } from "@/lib/money";
 import { getOfferDetail } from "@/lib/offers";
 import { listOrganizations } from "@/lib/queries";
+import { createConsentReceiptToken } from "@/lib/receipts";
 import { listSubmissionsForOffer } from "@/lib/submissions";
 import { formatDate, formatDateTime } from "@/lib/time";
 
@@ -345,55 +347,62 @@ export default async function CandidateOfferDetail({
               {grants.map((grant) => {
                 const isExpired = grant.expires_at <= new Date().toISOString();
                 const isActive = !grant.revoked_at && !isExpired;
+                const receiptToken = isActive
+                  ? createConsentReceiptToken(grant.id, user.id)
+                  : null;
                 return (
                   <li
                     key={grant.id}
-                    className="ot-card flex flex-wrap items-center justify-between gap-3 p-4"
+                    className="ot-card p-4"
                   >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[14px] font-medium">
-                          {grant.recipient_org_name}
-                        </span>
-                        <span className="ot-mono text-[11px] text-muted">
-                          v{grant.version_no}
-                        </span>
-                        <span
-                          className={
-                            isActive ? "ot-pill-ok" : "ot-pill-neutral"
-                          }
-                        >
-                          {grant.revoked_at
-                            ? "Revoked"
-                            : isExpired
-                              ? "Expired"
-                              : "Active"}
-                        </span>
-                        {grant.is_superseded ? (
-                          <span className="ot-pill-warn">
-                            Superseded by newer version
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[14px] font-medium">
+                            {grant.recipient_org_name}
                           </span>
-                        ) : null}
+                          <span className="ot-mono text-[11px] text-muted">
+                            v{grant.version_no}
+                          </span>
+                          <span
+                            className={
+                              isActive ? "ot-pill-ok" : "ot-pill-neutral"
+                            }
+                          >
+                            {grant.revoked_at
+                              ? "Revoked"
+                              : isExpired
+                                ? "Expired"
+                                : "Active"}
+                          </span>
+                          {grant.is_superseded ? (
+                            <span className="ot-pill-warn">
+                              Superseded by newer version
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-[12px] text-muted">
+                          Fields:{" "}
+                          {grant.allowed_fields
+                            .map((f) => SHAREABLE_FIELD_LABELS[f])
+                            .join(", ")}{" "}
+                          · expires {formatDate(grant.expires_at)}
+                        </p>
                       </div>
-                      <p className="mt-1 text-[12px] text-muted">
-                        Fields:{" "}
-                        {grant.allowed_fields
-                          .map((f) => SHAREABLE_FIELD_LABELS[f])
-                          .join(", ")}{" "}
-                        · expires {formatDate(grant.expires_at)}
-                      </p>
+
+                      {isActive ? (
+                        <form
+                          action={`/api/app/consent/${grant.id}/revoke`}
+                          method="post"
+                        >
+                          <button type="submit" className="ot-btn-ghost">
+                            Revoke access
+                          </button>
+                        </form>
+                      ) : null}
                     </div>
 
-                    {isActive ? (
-                      <form
-                        action={`/api/app/consent/${grant.id}/revoke`}
-                        method="post"
-                      >
-                        <button type="submit" className="ot-btn-ghost">
-                          Revoke access
-                        </button>
-                      </form>
-                    ) : null}
+                    {receiptToken ? <ReceiptTokenPanel token={receiptToken} /> : null}
                   </li>
                 );
               })}

@@ -86,6 +86,12 @@ export function SiteNav({ user }: { user: SessionUser | null }) {
           >
             Demo
           </Link>
+          <Link
+            href="/verify"
+            className="rounded-full px-3 py-1.5 text-sm text-muted no-underline transition-colors hover:bg-neutral-soft hover:text-ink"
+          >
+            Verify receipt
+          </Link>
         </nav>
 
         <div className="ml-auto flex items-center gap-2.5">

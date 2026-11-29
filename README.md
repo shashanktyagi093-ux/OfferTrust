@@ -5,10 +5,12 @@ A transparent, verified recruitment offer portal. Candidates keep their offer le
 Built for the **Codex Monarch Community / PromptWars 2026** hackathon.
 All seeded accounts, organizations, and downloadable sample letters are fictional demo data.
 
-> **Status: Phases 1–7 complete and verified (73/73 automated checks passing).**
+> **Status: Phases 1–7 complete and verified (75/75 automated checks passing).**
 > Interactive walkthrough, downloadable sample PDFs, side-by-side evidence inspector,
 > optional Gemini AI extraction/explanation, **Revised Offer Timeline**, selective
-> consent sharing, package benchmarks, and fraud reporting + blacklist appeals are live.
+> consent sharing, **HMAC-SHA256 signed verification receipts (`/verify`)**,
+> **Fixed vs. Variable offer comparator**, package benchmarks, and fraud reporting +
+> blacklist appeals are live.
 
 ---
 
@@ -55,9 +57,9 @@ Self-registration (`Create account`) is also available on `/sign-in` for Candida
 
 | Challenge Module | Implemented Capability | Route / Module |
 |---|---|---|
-| **Candidate Portal** | Sign up/in, private PDF upload, track `OFFERED` / `ACCEPTED` (pinned to version) / `DECLINED` / `WITHDRAWN` / `JOINED`, notifications, selective field sharing | `/app`, `/app/offers/[id]`, `lib/submissions.ts`, `lib/consent.ts` |
+| **Candidate Portal** | Sign up/in, private PDF upload, track `OFFERED` / `ACCEPTED` (pinned to version) / `DECLINED` / `WITHDRAWN` / `JOINED`, notifications, selective field sharing, Fixed vs. Variable offer comparator | `/app`, `/app/offers/[id]`, `lib/submissions.ts`, `lib/consent.ts`, `components/offer-comparator.tsx` |
 | **HR & Company Portal** | Admin-gated org approval, publish immutable official `v1`/`v2` offers, side-by-side verification inspector, request & view consent-shared offers | `/hr`, `/hr/offers/[id]`, `lib/offers.ts`, `lib/verification.ts` |
-| **Offer Verification System** | Structured PDF extraction with page & verbatim source evidence, historical version matching (`Matches v1 · Superseded`), SHA-256 duplicate detection, `"Explain this discrepancy"` | `lib/extractor.ts`, `lib/gemini-extractor.ts`, `lib/gemini-explainer.ts`, `lib/ai-inspector.ts` |
+| **Offer Verification System** | Structured PDF extraction with page & verbatim source evidence, historical version matching (`Matches v1 · Superseded`), SHA-256 duplicate detection, `"Explain this discrepancy"`, HMAC-SHA256 signed receipts | `lib/extractor.ts`, `lib/gemini-extractor.ts`, `lib/gemini-explainer.ts`, `lib/receipts.ts`, `/verify` |
 | **Transparency Dashboard** | Aggregate compensation benchmarks (`Min / Avg / Max`), lifecycle distribution, verification health, `MIN_GROUP_SIZE = 2` privacy suppression | `/transparency`, `/coordinator`, `lib/transparency.ts` |
 | **Blacklist & Fraud Reporting** | Private fraud reports, admin investigation queue with mandatory written reasons, active/lifted blacklist registry, appeals & resolution | `/app` (report/appeal), `/admin` (investigate/blacklist), `lib/fraud.ts` |
 | **Tamper-Evident Audit** | SQLite append-only version triggers + SHA-256 hash-chained `audit_events` with live verification endpoint & UI | `lib/audit.ts`, `/api/audit/verify`, `components/audit-chain-verifier.tsx` |
@@ -91,7 +93,7 @@ Self-registration (`Create account`) is also available on `/sign-in` for Candida
 
 Run on `2026-11-29` via `npm run check:all` against an isolated production Next.js server (`var/checks/latest-results.json`, `provider: local-pdf-parser`):
 
-### Automated Test Suites (73/73 Passed)
+### Automated Test Suites (75/75 Passed)
 
 | Suite | Scope | Passed | Duration |
 |---|---|---|---|
@@ -101,7 +103,7 @@ Run on `2026-11-29` via `npm run check:all` against an isolated production Next.
 | `phase4-5-check.mjs` | Clause extraction, duplicate detection, tampered fixed-pay discrepancy, `v2` timeline | **6 / 6** | 933 ms |
 | `phase6-check.mjs` | Access requests, field-level server projection, revocation, `< 2` suppression | **5 / 5** | 412 ms |
 | `phase7-check.mjs` | Private fraud reporting, admin blacklist, appeal & blacklist lift | **5 / 5** | 390 ms |
-| `privacy-check.mjs` | All 8 edge cases, demo samples, discrepancy explainer, `/api/audit/verify` | **8 / 8** | 1,067 ms |
+| `privacy-check.mjs` | All 8 edge cases, demo samples, discrepancy explainer, `/api/audit/verify`, `/verify` signed receipt & comparator | **10 / 10** | — |
 
 ### Extraction Accuracy & Latency (9-Sample Evaluation Set)
 

@@ -12,6 +12,10 @@ export interface CandidateOfferRow {
   org_slug: string;
   approval_status: ApprovalStatus;
   version_no: number | null;
+  fixed_pay_paise: number | null;
+  variable_pay_paise: number | null;
+  joining_bonus_paise: number | null;
+  equity_value_paise: number | null;
   ctc_total_paise: number | null;
   joining_date: string | null;
   document_id: string | null;
@@ -28,7 +32,8 @@ export function listOffersForCandidate(
       `SELECT o.id, o.reference, o.status, o.created_at,
               org.name AS org_name, org.slug AS org_slug,
               org.approval_status AS approval_status,
-              v.role_title, v.version_no, v.ctc_total_paise, v.joining_date,
+              v.role_title, v.version_no, v.fixed_pay_paise, v.variable_pay_paise,
+              v.joining_bonus_paise, v.equity_value_paise, v.ctc_total_paise, v.joining_date,
               d.id AS document_id, d.filename, d.sha256, d.byte_size
          FROM offers o
          JOIN organizations org ON org.id = o.org_id

@@ -14,6 +14,7 @@ export function LoginFooter() {
         <nav aria-label="Demo resources" className="flex flex-wrap gap-4 text-sm">
           <Link className="ot-link" href="/demo">Demo walkthrough</Link>
           <Link className="ot-link" href="/demo#sample-letters">Sample letters</Link>
+          <Link className="ot-link" href="/verify">Verify receipt</Link>
           <Link className="ot-link" href="/sign-in?role=staff">Admin and placement access</Link>
         </nav>
       </div>

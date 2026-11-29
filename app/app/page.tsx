@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { FraudReportSection } from "@/components/fraud-report-section";
 import { NotificationsPanel } from "@/components/notifications-panel";
+import { OfferComparator } from "@/components/offer-comparator";
 import { OfferList } from "@/components/offer-list";
 import { PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -17,6 +18,7 @@ import {
 } from "@/lib/queries";
 import { listSubmissionsForCandidate } from "@/lib/submissions";
 import { formatDate, formatDateTime } from "@/lib/time";
+import { listCompensationBenchmarks } from "@/lib/transparency";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +78,7 @@ export default async function CandidateHome({
     (r) => r.status === "PENDING",
   );
   const fraudReports = listFraudReportsForReporter(user.id);
+  const benchmarks = listCompensationBenchmarks();
 
   const firstName = user.name.split(" ")[0];
   const pendingCount = submissions.filter(
@@ -152,6 +155,8 @@ export default async function CandidateHome({
             />
             <OfferList offers={offers} />
           </div>
+
+          <OfferComparator offers={offers} benchmarks={benchmarks} />
 
           <div>
             <SectionTitle

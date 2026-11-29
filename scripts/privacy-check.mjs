@@ -293,6 +293,105 @@ async function main() {
     );
   }
 
+  // 9. Signed Verification Receipt (/verify + /api/verify): signature, projection, tamper rejection & revocation
+  {
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    const offer = db
+      .prepare("SELECT id, current_version_id FROM offers WHERE reference = 'OT-001'")
+      .get();
+    const zephyr = db
+      .prepare("SELECT id FROM organizations WHERE slug = 'zephyr-systems'")
+      .get();
+    db.close();
+
+    const form = new URLSearchParams();
+    form.set("offer_id", offer.id);
+    form.set("version_id", offer.current_version_id);
+    form.set("recipient_org_id", zephyr.id);
+    form.set("expires_in_days", "7");
+    form.append("fields", "company");
+    form.append("fields", "ctc_total");
+
+    await fetch(BASE + "/api/app/consent", {
+      method: "POST",
+      body: form,
+      redirect: "manual",
+      headers: {
+        cookie: aishaCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    const db2 = new DatabaseSync(DB_PATH, { readOnly: true });
+    const latestGrant = db2
+      .prepare("SELECT id FROM consent_grants ORDER BY created_at DESC LIMIT 1")
+      .get();
+    db2.close();
+
+    const offerDetailHtml = await (
+      await fetch(`${BASE}/app/offers/${offer.id}`, {
+        headers: { cookie: aishaCookie },
+      })
+    ).text();
+
+    const tokenMatch = offerDetailHtml.match(/\/verify\?token=([^"&]+)/);
+    const token = tokenMatch ? decodeURIComponent(tokenMatch[1]) : "";
+
+    const apiValid = await fetch(
+      `${BASE}/api/verify?token=${encodeURIComponent(token)}`,
+    );
+    const apiValidJson = await apiValid.json();
+    const pageValidHtml = await (
+      await fetch(`${BASE}/verify?token=${encodeURIComponent(token)}`)
+    ).text();
+
+    // Tamper 1 char in signature
+    const tampered = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+    const apiTampered = await fetch(
+      `${BASE}/api/verify?token=${encodeURIComponent(tampered)}`,
+    );
+
+    // Revoke and check /api/verify returns REVOKED (403)
+    await fetch(`${BASE}/api/app/consent/${latestGrant.id}/revoke`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: aishaCookie },
+    });
+    const apiRevoked = await fetch(
+      `${BASE}/api/verify?token=${encodeURIComponent(token)}`,
+    );
+
+    record(
+      "Signed verification receipt enforces HMAC-SHA256, field projection, tamper check, and revocation",
+      Boolean(token) &&
+        apiValid.status === 200 &&
+        apiValidJson?.receipt?.fields?.company === "Nexora Labs" &&
+        !apiValidJson?.receipt?.fields?.fixed_pay &&
+        pageValidHtml.includes("HMAC-SHA256 Verified") &&
+        apiTampered.status === 400 &&
+        apiRevoked.status === 403,
+      `valid=${apiValid.status}, tampered=${apiTampered.status}, revoked=${apiRevoked.status}`,
+    );
+  }
+
+  // 10. Candidate Fixed vs. Variable Comparator on /app
+  {
+    const aishaHtml = await (
+      await fetch(BASE + "/app", { headers: { cookie: aishaCookie } })
+    ).text();
+    const rohanHtml = await (
+      await fetch(BASE + "/app", { headers: { cookie: rohanCookie } })
+    ).text();
+
+    record(
+      "Candidate dashboard renders Fixed vs. Variable comparator only for offer holder",
+      aishaHtml.includes("Fixed vs. variable pay comparator") &&
+        aishaHtml.includes("83% guaranteed") &&
+        !rohanHtml.includes("83% guaranteed"),
+      `aishaHasComp=${aishaHtml.includes("83% guaranteed")}, rohanLeaked=${rohanHtml.includes("83% guaranteed")}`,
+    );
+  }
+
   console.log(`\nOfferTrust Privacy & Edge-Case checks against ${BASE}\n`);
   for (const r of results) {
     console.log(`${r.passed ? "PASS" : "FAIL"}  ${r.name.padEnd(74)} ${r.detail}`);
