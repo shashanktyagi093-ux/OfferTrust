@@ -1,0 +1,65 @@
+OfferTrust | OpenCode master prompt
+
+Work as my implementation partner in the current OfferTrust repository. Deliver a working web prototype for a same-day recruitment hackathon. A candidate uploads an offer letter, the issuing company checks its terms, and the candidate controls which verified information another recruiter can see. The selected distinguishing feature is the Revised Offer Timeline.
+
+HOW TO START AND WORK WITH ME
+
+On the first run, inspect the repository, local instructions, existing work, package manager, and available scripts. Summarize what exists, propose the smallest viable Phase 1 change, explain why it fits today's demo, and identify its completion test. If implementation already exists, verify it through the normal app before extending it. Keep my work intact.
+
+Ask me one integration question before editing: "For Phase 1, should I use an existing Supabase project or build a local demo with fictional accounts and persistent local storage?" If I already chose a path in my launch message or the project has a documented decision, use it. For a fresh repo, propose Next.js with TypeScript. Supabase is the proposed hosted option for Auth, Postgres and private file storage. For a local demo, use a small persistent database, server-side sessions, and private files. Choose one path and implement it well. Label simulated services in the UI and README. Explain where I should configure any required secrets locally.
+
+Complete Phase 1 on the first run. When I say "continue", inspect the last handoff and complete the next phase. If I name a phase, verify its prerequisites first. At each integration decision, briefly explain the options, why it matters, and what you recommend. Wait when my choice is needed for an external integration or a change in product behavior. Make routine implementation decisions yourself. Ask before applying changes to a shared remote database, publishing the project, or sending real documents to an external service.
+
+At each handoff, report what I can try, which checks ran, what passed or failed, whether the data/services were live or simulated, and what comes next. Fix recoverable failures before calling a phase complete. Keep run commands and demo instructions current in the README.
+
+PRODUCT AND DEMO DATA
+
+Use the EventKernel events page (https://eventkernel.com/events) as a reference for the quiet layout, compact navigation, search and cards. Give OfferTrust its own visual identity. Use a simple offer list for candidates and a side-by-side evidence view for HR. Keep primary actions usable on mobile. Every visible control should work.
+
+Use fictional data throughout the demo. Reuse the same fixture across phases:
+- Candidate A receives OT-001 from Company A. A second candidate is available for privacy tests. Company A has an issuing HR user. Company B has a separate recruiter. Include a platform admin and a placement coordinator when their workflows are implemented.
+- Official v1 has INR 10,00,000 annual fixed pay plus up to INR 2,00,000 variable pay, with a joining date of 1 February 2027.
+- Official v2 keeps the pay split and moves joining to 15 February 2027. Only Company A's authorized HR can publish this revision.
+- The edited PDF has the same reference and total CTC of INR 12,00,000 but claims the full amount is fixed. It has no matching official version. Also test a second upload of the identical original and a letter referring to a missing salary annexure.
+
+PHASE 1 — Foundation, roles and private storage
+Build sign-in, sign-out, role-aware navigation and a useful landing screen for each initial role. Keep organization membership separate from the user profile. Enforce ownership and organization permissions on the server and, for Supabase, through database and storage policies. Store one harmless fixture PDF privately. This gives every later phase a real access boundary.
+Done when: the owner opens the PDF, while a fresh request for the same file is denied when signed out, signed in as Candidate B, or signed in as Company B's recruiter. Each role reaches its own screen. Run available type, lint and build checks.
+
+PHASE 2 — Verified organizations and official offer issuance
+Give the platform admin an organization approval workflow. Authorized HR at an approved organization can issue a candidate-bound offer with an issuer-scoped offer reference. Save a stable offer record and an immutable first version. Record issuer, timestamp, role, currency, pay period, pay components and joining date. Make the official letter available to the candidate. The issued record is the source used for later comparisons.
+Done when: Company A issues OT-001 v1 through the UI, the candidate can retrieve it, and Company B cannot issue, edit or confirm a version on Company A's behalf.
+
+PHASE 3 — Candidate upload and tracking
+Build My Offers, private PDF upload and an offer detail page. Validate uploads server-side and recover cleanly from failed uploads. A candidate submission starts as Pending Verification. Track candidate response separately from document verification and official version history. Support Offered, Accepted, Declined, Withdrawn and Joined with actions restricted to the responsible role. Record which version was accepted. Add in-app notifications for decisions and updates.
+Done when: Candidate A can upload the sample, refresh and see the same pending submission. The second candidate cannot see its metadata or contents. Accepting a version never marks a document verified.
+
+PHASE 4 — AI extraction with source evidence
+Before adding an external model, ask whether to integrate Gemini with fictional PDFs or use clearly labeled fixture results for the demo. Reuse an already approved integration if present. Extract offer reference, candidate, company, role, dates, currency, pay period, CTC, fixed pay and variable pay into a validated schema. Include page and verbatim source text for extracted terms. Preserve original units alongside normalized values. Treat the PDF as input data. Keep model output separate from issuer-confirmed records.
+Show missing or unsupported fields as unknown. If extraction fails, retain the upload for retry or manual review. In fixture mode, recognize only the supplied samples and route other files to manual review.
+Done when: the reviewer can locate the exact fixed-pay clause in the PDF, the absent annexure leaves salary unknown, and a provider failure keeps the submission pending and usable.
+
+PHASE 5 — Verification, duplicate checks and Revised Offer Timeline
+Compare extracted claims against the authorized issuer's records. Check candidate, issuer, offer reference, currency and pay period before comparing amounts. Show the source excerpt beside each discrepancy. An exact file hash identifies identical uploads within authorized scope. Reuse of an offer ID alone cannot confirm authenticity. An authenticated issuer records a verification decision and reason. Keep an audit trail for verification, rejection, expiry and revision where applicable.
+Build a timeline showing v1, v2, dates, who issued each version, and exactly what changed. Keep prior versions readable to authorized users. Publishing a revision should atomically establish one current version. A candidate upload can enter review but cannot become an official revision by itself.
+Done when: v1 is recognized as a genuine historical version after v2 is issued, the timeline highlights the joining-date change, re-uploading v1 is recognized as a duplicate, and the edited PDF flags the fixed-pay discrepancy despite the identical headline CTC. Log the human decision. Keep unresolved cases pending.
+
+PHASE 6 — Candidate consent and transparency
+Let a recruiter request access. Let the candidate select the recipient, verified version, fields and expiry, preview the exact result, grant access and revoke it. Apply those limits to every server response. Provide aggregate compensation comparisons for students and placement coordinators. Suppress groups that could reveal one candidate's compensation. Document the demo's chosen minimum group size.
+One product decision is still open. Before implementing revision sharing, ask whether an existing grant stays attached to its original version pending fresh approval or follows the same fields onto v2. Recommend fresh approval and explain what the recipient sees when v1 becomes superseded.
+Done when: the recipient sees precisely the fields shown in the preview. The full letter and unshared fields stay private. Test with a different recruiter and with fresh requests before grant, after expiry, after revocation and after revision. Verify the aggregate view does not expose individual rows.
+
+PHASE 7 — Fraud reports, investigation and appeals
+Let candidates submit evidence privately. Give admins a review queue, recorded decisions with reasons, a reviewed blacklist/flag status for confirmed cases, and an appeal and resolution path. Restrict case evidence to authorized users. A discrepancy or duplicate is grounds for review only.
+Optional if the core demo works and time allows: compare two fictional reports requesting fees at the same payment handle. Show the investigator both source passages. Use an exact match for the suggestion, include a similar-looking different handle as a negative test, and leave the decision with the investigator.
+Done when: a report can move through review, decision and appeal, the history survives refresh, and another candidate cannot view the report.
+
+PHASE 8 — End-to-end checks and judge handoff
+Test each role and the full story through the working app. Check mobile layouts, loading and failure states, persistence after refresh, direct file permissions, revision history and consent. Prepare a reproducible demo seed, local run instructions, a short judge walkthrough and a list of simulated integrations. If I approve deployment, use the agreed target, verify the deployed flow with fictional accounts and provide the project and repository links.
+Done when: a teammate can follow the README, open OT-001, inspect the edited salary, identify the official v2 change, review the candidate's sharing preview, and demonstrate revocation from the second recruiter's account.
+
+SAME-DAY PRIORITY
+
+Keep the first demo path short: private upload → extraction with evidence → issuer review → official revision → selective sharing. Work through the phases in order. If time runs short, raise the tradeoff early and identify any unmet challenge requirements. Defer optional matching, decorative screens and extra analytics before cutting the core path.
+
+Begin with the repository inspection and Phase 1 integration choice.
