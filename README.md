@@ -334,6 +334,12 @@ OfferTrust/
 │       ├── notifications/read/route.ts       # Mark notifications read
 │       └── verify/route.ts                   # Machine-readable signed receipt verifier API
 ├── components/                               # Modular Server & Client UI components
+│   ├── admin/admin-fraud-queue.tsx           # Admin fraud review & blacklist registry panel
+│   ├── candidate/candidate-upload-panel.tsx  # Candidate upload form & submission history
+│   ├── hr/
+│   │   ├── hr-issue-offer-form.tsx           # Official v1 offer publishing form
+│   │   ├── hr-shared-offers.tsx              # Consented shares, cross-check & access requests
+│   │   └── hr-verification-queue.tsx         # Candidate submission verification queue
 │   ├── audit-chain-verifier.tsx              # Interactive live hash-chain checker
 │   ├── blacklist-banner.tsx                  # Active blacklist alert & inline appeal form
 │   ├── consent-share-builder.tsx             # Field picker + live "What External HR Sees" preview
@@ -347,15 +353,16 @@ OfferTrust/
 │   ├── offer-terms.tsx                       # Structured immutable compensation breakdown card
 │   ├── receipt-token-panel.tsx               # Copyable HMAC verification link & /verify preview
 │   ├── revision-timeline.tsx                 # Visual v1 to v2 diff timeline
-│   ├── sign-in-form.tsx                      # Sign-in & registration form UI
-│   ├── site-nav.tsx                          # Role-aware top navigation
+│   ├── sign-in-form.tsx                      # WAI-ARIA sign-in & registration form UI
+│   ├── site-nav.tsx                          # Role-aware responsive desktop & mobile navigation
 │   ├── submission-inspector.tsx              # Side-by-side clause comparison & AI Discrepancy Explainer
 │   ├── transparency-dashboard.tsx            # Interactive benchmark filter, sort, min/avg/max & Fixed/Variable UI
-│   └── ui.tsx                                # Shared PageHeader, SectionTitle, Stat & EmptyState primitives
+│   └── ui.tsx                                # Shared PageHeader, SectionTitle, Stat, StatusBanner & EmptyState primitives
 ├── lib/                                      # Core domain engines & SQLite data access
 │   ├── ai-inspector.ts                       # Structured verification verdict & field comparison builder
+│   ├── api-guards.ts                         # Shared route session, role & redirect helpers
 │   ├── audit.ts                              # Append-only SHA-256 chain writer & full-chain verifier
-│   ├── auth.ts                               # Session management, role guards & self-registration
+│   ├── auth.ts                               # Session hydration, role guards & self-registration
 │   ├── consent.ts                            # Field-level projection, cross-offer check, access requests & revocation
 │   ├── db.ts                                 # Lazy SQLite connection, migrations runner & seed trigger
 │   ├── demo-samples.ts                       # Programmatic PDF fixture generator (4 sample scenarios)
@@ -366,8 +373,14 @@ OfferTrust/
 │   ├── gemini-extractor.ts                   # Gemini multimodal schema extractor + quote verification guard
 │   ├── migrations.ts                         # Schema migrations (M1–M7), indexes & SQLite immutable triggers
 │   ├── money.ts                              # Integer paise parsing & Indian Rupee formatting (₹12,00,000)
-│   ├── offers.ts                             # Offer issuance, org approval decisions, revisions & blacklist locks
+│   ├── notifications.ts                      # Centralized user, role & org notification delivery
+│   ├── offer-form.ts                         # Official offer form validation & currency parsing
+│   ├── offer-lifecycle.ts                    # Offer state transitions & candidate acceptance version pinning
+│   ├── offer-queries.ts                      # Immutable version reads, payload hashing & blacklist queries
+│   ├── offers.ts                             # Offer issuance, v2+ revisions & clean re-exports
+│   ├── org-approvals.ts                      # Admin organization approval & suspension audit trail
 │   ├── password.ts                           # scrypt hashing & timing-safe verification
+│   ├── paths.ts                              # Local var/ & serverless Vercel /tmp/offertrust storage resolution
 │   ├── queries.ts                            # Read queries for candidate, org, notifications & platform stats
 │   ├── receipts.ts                           # HMAC-SHA256 signing & verification of shareable receipts
 │   ├── seed.ts                               # Idempotent demo seeding (6 accounts, 3 orgs, sample letter)
