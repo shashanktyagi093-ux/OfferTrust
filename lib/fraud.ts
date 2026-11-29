@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
+import { createNotification, notifyPlatformRole } from "./notifications";
 import { nowIso } from "./time";
 import type { SessionUser } from "./types";
 
@@ -175,21 +176,13 @@ export function submitFraudReport(
       },
     });
 
-    const admins = db
-      .prepare("SELECT id FROM users WHERE platform_role = 'ADMIN'")
-      .all() as Array<{ id: string }>;
-    for (const admin of admins) {
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-         VALUES (?, ?, 'FRAUD_REPORT', ?, ?, '/admin', ?)`,
-      ).run(
-        `notif-${randomUUID()}`,
-        admin.id,
-        `New fraud report: ${subjectLabel}`,
-        `${actor.name} reported ${subjectLabel} (${input.category}).`,
-        now,
-      );
-    }
+    notifyPlatformRole(db, "ADMIN", {
+      type: "FRAUD_REPORT",
+      title: `New fraud report: ${subjectLabel}`,
+      body: `${actor.name} reported ${subjectLabel} (${input.category}).`,
+      link: "/admin",
+      createdAt: now,
+    });
   });
 
   return { ok: true, reportId };
@@ -326,17 +319,13 @@ export function decideFraudReport(
       },
     });
 
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-       VALUES (?, ?, 'FRAUD_DECISION', ?, ?, ?, ?)`,
-    ).run(
-      `notif-${randomUUID()}`,
-      report.reporter_user_id,
-      `Fraud report updated: ${input.decision}`,
-      `Admin marked your report on ${report.subject_label} as ${input.decision}: ${reason}`,
-      "/app",
-      now,
-    );
+    createNotification(db, report.reporter_user_id, {
+      type: "FRAUD_DECISION",
+      title: `Fraud report updated: ${input.decision}`,
+      body: `Admin marked your report on ${report.subject_label} as ${input.decision}: ${reason}`,
+      link: "/app",
+      createdAt: now,
+    });
   });
 
   return { ok: true };
@@ -408,21 +397,13 @@ export function submitFraudAppeal(
       payload: { appealText },
     });
 
-    const admins = db
-      .prepare("SELECT id FROM users WHERE platform_role = 'ADMIN'")
-      .all() as Array<{ id: string }>;
-    for (const admin of admins) {
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-         VALUES (?, ?, 'FRAUD_APPEAL', ?, ?, '/admin', ?)`,
-      ).run(
-        `notif-${randomUUID()}`,
-        admin.id,
-        `Appeal submitted: ${report.subject_label}`,
-        `${actor.name} appealed decision on ${report.subject_label}.`,
-        now,
-      );
-    }
+    notifyPlatformRole(db, "ADMIN", {
+      type: "FRAUD_APPEAL",
+      title: `Appeal submitted: ${report.subject_label}`,
+      body: `${actor.name} appealed decision on ${report.subject_label}.`,
+      link: "/admin",
+      createdAt: now,
+    });
   });
 
   return { ok: true };
@@ -496,16 +477,13 @@ export function resolveFraudAppeal(
       },
     });
 
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-       VALUES (?, ?, 'FRAUD_APPEAL_RESOLVED', ?, ?, '/app', ?)`,
-    ).run(
-      `notif-${randomUUID()}`,
-      report.reporter_user_id,
-      `Appeal resolved (${input.outcome}): ${report.subject_label}`,
-      resolutionReason,
-      now,
-    );
+    createNotification(db, report.reporter_user_id, {
+      type: "FRAUD_APPEAL_RESOLVED",
+      title: `Appeal resolved (${input.outcome}): ${report.subject_label}`,
+      body: resolutionReason,
+      link: "/app",
+      createdAt: now,
+    });
   });
 
   return { ok: true };

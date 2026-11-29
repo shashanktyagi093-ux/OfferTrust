@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
-
-import { getSessionUser } from "@/lib/auth";
+import {
+  plainError,
+  redirectSeeOther,
+  requireFormActor,
+} from "@/lib/api-guards";
 import { parseOfferForm } from "@/lib/offer-form";
 import { issueOffer } from "@/lib/offers";
 
@@ -8,51 +10,40 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const origin = new URL(request.url).origin;
-  const user = await getSessionUser();
-
-  if (!user) {
-    return NextResponse.redirect(new URL("/sign-in", origin), { status: 303 });
-  }
-  if (user.platform_role !== "HR") {
-    return new NextResponse("Only a hiring-team account can issue offers.", {
-      status: 403,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
-  }
+  const guard = await requireFormActor(
+    request,
+    ["HR"],
+    "Only a hiring-team account can issue offers.",
+  );
+  if (!guard.ok) return guard.response;
 
   const membership =
-    user.memberships.find((item) => item.is_authorized_issuer) ??
-    user.memberships[0];
+    guard.user.memberships.find((item) => item.is_authorized_issuer) ??
+    guard.user.memberships[0];
 
   if (!membership) {
-    return new NextResponse("This account has no organization membership.", {
-      status: 403,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
+    return plainError("This account has no organization membership.", 403);
   }
 
   const form = await request.formData();
   const parsed = parseOfferForm(form, membership.org_id);
-
   if (!parsed.ok) {
-    return NextResponse.redirect(
-      new URL(`/hr?error=${encodeURIComponent(parsed.code)}`, origin),
-      { status: 303 },
+    return redirectSeeOther(
+      guard.origin,
+      `/hr?error=${encodeURIComponent(parsed.code)}`,
     );
   }
 
-  const result = issueOffer(user, parsed.draft);
-
+  const result = issueOffer(guard.user, parsed.draft);
   if (!result.ok) {
-    return NextResponse.redirect(
-      new URL(`/hr?error=${encodeURIComponent(result.code)}`, origin),
-      { status: 303 },
+    return redirectSeeOther(
+      guard.origin,
+      `/hr?error=${encodeURIComponent(result.code)}`,
     );
   }
 
-  return NextResponse.redirect(
-    new URL(`/hr?issued=${encodeURIComponent(result.reference)}`, origin),
-    { status: 303 },
+  return redirectSeeOther(
+    guard.origin,
+    `/hr?issued=${encodeURIComponent(result.reference)}`,
   );
 }

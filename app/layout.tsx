@@ -19,8 +19,18 @@ export default async function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-dvh overflow-x-clip">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <SiteNav user={user} />
-        <main className="mx-auto w-full max-w-6xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl px-4 pb-20 pt-8 outline-none sm:px-6 sm:pt-12"
+        >
           {children}
         </main>
         <footer className="border-t border-line">

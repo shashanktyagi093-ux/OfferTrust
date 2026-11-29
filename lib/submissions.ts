@@ -5,6 +5,7 @@ import path from "node:path";
 import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
 import { extractOfferFromDocument, type ExtractedOfferData } from "./extractor";
+import { createNotification } from "./notifications";
 import { STORAGE_DIR } from "./paths";
 import { nowIso } from "./time";
 import type { SessionUser, VerificationStatus } from "./types";
@@ -343,22 +344,19 @@ export async function createCandidateSubmission(
         },
       });
 
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-         VALUES (?, ?, 'SUBMISSION_PENDING', ?, ?, '/app', ?)`,
-      ).run(
-        `notif-${randomUUID()}`,
-        actor.id,
-        isDuplicate
+      createNotification(db, actor.id, {
+        type: "SUBMISSION_PENDING",
+        title: isDuplicate
           ? "Duplicate offer letter uploaded (Pending Verification)"
           : "Offer letter uploaded (Pending Verification)",
-        isDuplicate
+        body: isDuplicate
           ? duplicateReason === "EXACT_FILE_HASH"
             ? `Your file for ${company} (${safeFilename}) matches an earlier upload by exact SHA-256 hash.`
             : `Your upload for ${company} (${safeFilename}) matches an earlier submission for the same role/reference.`
           : `Your letter for ${company} (${safeFilename}) is stored privately and awaiting verification.`,
-        now,
-      );
+        link: "/app",
+        createdAt: now,
+      });
     });
   } catch (error) {
     try {

@@ -98,3 +98,25 @@ export function KeyValue({ label, value }: { label: string; value: ReactNode }) 
     </div>
   );
 }
+
+/** Semantic status or alert banner shared across workspaces. */
+export function StatusBanner({
+  tone = "ok",
+  children,
+}: {
+  tone?: "ok" | "warn";
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role={tone === "warn" ? "alert" : "status"}
+      className={
+        tone === "warn"
+          ? "ot-card border-warn/30 bg-warn-soft/75 px-4 py-3 text-[13px] leading-relaxed text-warn"
+          : "ot-card border-verify/30 bg-verify-soft/65 px-4 py-3 text-[13px] leading-relaxed text-verify"
+      }
+    >
+      {children}
+    </div>
+  );
+}

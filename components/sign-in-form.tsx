@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 export interface TestAccount {
@@ -52,12 +53,16 @@ export function SignInForm({
   return (
     <div className="ot-card p-6 sm:p-7">
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="font-serif text-[25px] leading-tight font-semibold tracking-tight">
+        <h2 className="font-serif text-[25px] leading-tight font-semibold tracking-tight">
           {groupLabel} {mode === "signup" ? "sign up" : "sign in"}
-        </h1>
-        <a href="/sign-in" className="text-[11.5px] text-muted hover:text-ink">
+        </h2>
+        <Link
+          href="/sign-in"
+          aria-label="Change sign-in role"
+          className="text-[11.5px] text-muted hover:text-ink"
+        >
           Change
-        </a>
+        </Link>
       </div>
       <p className="mt-1.5 text-[13px] text-muted">
         {mode === "signup"
@@ -74,9 +79,11 @@ export function SignInForm({
           className="mt-4 grid grid-cols-2 rounded-xl border border-line bg-paper p-1 text-[12.5px] font-medium"
         >
           <button
+            id="tab-signin"
             type="button"
             role="tab"
             aria-selected={mode === "signin"}
+            aria-controls="auth-tabpanel"
             onClick={() => setMode("signin")}
             className={`rounded-lg py-1.5 transition-colors ${
               mode === "signin"
@@ -87,9 +94,11 @@ export function SignInForm({
             Sign in
           </button>
           <button
+            id="tab-signup"
             type="button"
             role="tab"
             aria-selected={mode === "signup"}
+            aria-controls="auth-tabpanel"
             onClick={() => {
               setMode("signup");
               setPassword("");
@@ -105,9 +114,22 @@ export function SignInForm({
         </div>
       ) : null}
 
+      <div
+        id="auth-tabpanel"
+        role={allowSignUp ? "tabpanel" : undefined}
+        aria-labelledby={
+          allowSignUp
+            ? mode === "signin"
+              ? "tab-signin"
+              : "tab-signup"
+            : undefined
+        }
+      >
       {mode === "signin" && hasError ? (
         <div
+          id="signin-error"
           role="alert"
+          aria-live="assertive"
           className="mt-5 rounded-lg border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-[12.5px] text-warn"
         >
           That email and password combination did not match an account.
@@ -116,7 +138,9 @@ export function SignInForm({
 
       {mode === "signup" && signupErrorMessage ? (
         <div
+          id="signup-error"
           role="alert"
+          aria-live="assertive"
           className="mt-5 rounded-lg border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-[12.5px] text-warn"
         >
           {signupErrorMessage}
@@ -314,6 +338,7 @@ export function SignInForm({
           </button>
         </form>
       )}
+      </div>
     </div>
   );
 }

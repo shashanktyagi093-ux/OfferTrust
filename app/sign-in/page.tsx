@@ -140,7 +140,7 @@ export default async function SignInPage({
           <span className="inline-block h-px w-6 bg-line-strong" />
           {config.label}
         </p>
-        <h2 className="mt-5 font-serif text-[34px] leading-[1.08] font-semibold tracking-tight sm:text-[42px]">
+        <h1 className="mt-5 font-serif text-[34px] leading-[1.08] font-semibold tracking-tight sm:text-[42px]">
           {group === "candidate" ? (
             <>
               Your offers.
@@ -160,7 +160,7 @@ export default async function SignInPage({
               system honest.
             </>
           )}
-        </h2>
+        </h1>
         <p className="mt-4 text-[14.5px] leading-relaxed text-muted">
           {group === "candidate"
             ? "Every offer you hold, the company that issued it, and exactly which details another recruiter is allowed to see."

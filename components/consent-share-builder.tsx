@@ -144,8 +144,8 @@ export function ConsentShareBuilder({
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div>
-          <p className="text-[12px] font-medium">Fields to share</p>
+        <fieldset>
+          <legend className="text-[12px] font-medium">Fields to share</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {SHAREABLE_FIELDS.map((field) => {
               const checked = selectedFields.includes(field);
@@ -171,7 +171,7 @@ export function ConsentShareBuilder({
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
         {/* Live exact recipient preview */}
         <div className="rounded-2xl border border-line-strong bg-paper/80 p-4">

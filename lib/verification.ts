@@ -5,6 +5,7 @@ import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
 import type { ExtractedOfferData } from "./extractor";
 import { formatPaise } from "./money";
+import { createNotification } from "./notifications";
 import { getOfferDetail, type OfferDetail, type OfferVersionView } from "./offers";
 import { nowIso } from "./time";
 import type { SessionUser } from "./types";
@@ -458,16 +459,13 @@ export function decideSubmissionVerification(
       },
     });
 
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-       VALUES (?, ?, 'VERIFICATION_DECISION', ?, ?, '/app', ?)`,
-    ).run(
-      `notif-${randomUUID()}`,
-      item.candidate_user_id,
-      `Letter ${input.decision.toLowerCase()}: ${item.claimed_reference ?? item.filename}`,
-      `${membership.org_name} marked your upload ${input.decision}: ${reason}`,
-      now,
-    );
+    createNotification(db, item.candidate_user_id, {
+      type: "VERIFICATION_DECISION",
+      title: `Letter ${input.decision.toLowerCase()}: ${item.claimed_reference ?? item.filename}`,
+      body: `${membership.org_name} marked your upload ${input.decision}: ${reason}`,
+      link: "/app",
+      createdAt: now,
+    });
   });
 
   return { ok: true, decision: input.decision };

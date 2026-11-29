@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { appendAudit } from "./audit";
 import { getDb, nowIso, transaction } from "./db";
+import { notifyPlatformRole } from "./notifications";
 import { hashPassword, verifyPassword } from "./password";
 import {
   homeFor,
@@ -106,6 +107,48 @@ export async function getLastAccount(): Promise<LastAccount | null> {
   return decodeLastAccount(store.get(LAST_ACCOUNT_COOKIE)?.value);
 }
 
+export function hydrateSessionUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  platform_role: PlatformRole;
+}): SessionUser {
+  const memberships = getDb()
+    .prepare(
+      `SELECT m.org_id, m.org_role, m.is_authorized_issuer,
+              o.name AS org_name, o.approval_status
+         FROM memberships m
+         JOIN organizations o ON o.id = m.org_id
+        WHERE m.user_id = ?`,
+    )
+    .all(user.id) as Array<
+    Pick<
+      MembershipRow,
+      "org_id" | "org_role" | "is_authorized_issuer"
+    > & { org_name: string; approval_status: SessionUser["memberships"][number]["approval_status"] }
+  >;
+
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    platform_role: user.platform_role,
+    memberships: memberships.map((membership) => ({
+      ...membership,
+      is_authorized_issuer: Boolean(membership.is_authorized_issuer),
+    })),
+  };
+}
+
+/** Authenticates credentials and returns a full SessionUser including org memberships. */
+export function authenticateSession(
+  email: string,
+  password: string,
+): SessionUser | null {
+  const row = authenticate(email, password);
+  return row ? hydrateSessionUser(row) : null;
+}
+
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
@@ -132,31 +175,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now()) return null;
 
-  const memberships = db
-    .prepare(
-      `SELECT m.org_id, m.org_role, m.is_authorized_issuer,
-              o.name AS org_name, o.approval_status
-         FROM memberships m
-         JOIN organizations o ON o.id = m.org_id
-        WHERE m.user_id = ?`,
-    )
-    .all(row.id) as Array<
-    Pick<
-      MembershipRow,
-      "org_id" | "org_role" | "is_authorized_issuer"
-    > & { org_name: string; approval_status: SessionUser["memberships"][number]["approval_status"] }
-  >;
-
-  return {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    platform_role: row.platform_role,
-    memberships: memberships.map((membership) => ({
-      ...membership,
-      is_authorized_issuer: Boolean(membership.is_authorized_issuer),
-    })),
-  };
+  return hydrateSessionUser(row);
 });
 
 export async function requireUser(
@@ -281,21 +300,13 @@ export function registerUser(input: {
          VALUES (?, ?, ?, 'HR', 1, ?)`,
       ).run(`mem-${randomUUID()}`, userId, orgId, now);
 
-      const admins = db
-        .prepare("SELECT id FROM users WHERE platform_role = 'ADMIN'")
-        .all() as Array<{ id: string }>;
-      for (const admin of admins) {
-        db.prepare(
-          `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-           VALUES (?, ?, 'ORG_PENDING', ?, ?, '/admin', ?)`,
-        ).run(
-          `notif-${randomUUID()}`,
-          admin.id,
-          `New organization pending approval: ${orgName}`,
-          `${name} (${email}) registered ${orgName} and is awaiting approval.`,
-          now,
-        );
-      }
+      notifyPlatformRole(db, "ADMIN", {
+        type: "ORG_PENDING",
+        title: `New organization pending approval: ${orgName}`,
+        body: `${name} (${email}) registered ${orgName} and is awaiting approval.`,
+        link: "/admin",
+        createdAt: now,
+      });
     }
 
     appendAudit(db, {

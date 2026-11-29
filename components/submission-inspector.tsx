@@ -157,9 +157,11 @@ export function SubmissionInspector({
         ).map(([key, label]) => (
           <button
             key={key}
+            id={`inspector-tab-${submissionId}-${key}`}
             type="button"
             role="tab"
             aria-selected={tab === key}
+            aria-controls={`inspector-panel-${submissionId}`}
             onClick={() => setTab(key)}
             className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
               tab === key
@@ -172,6 +174,11 @@ export function SubmissionInspector({
         ))}
       </div>
 
+      <div
+        id={`inspector-panel-${submissionId}`}
+        role="tabpanel"
+        aria-labelledby={`inspector-tab-${submissionId}-${tab}`}
+      >
       {tab === "diff" ? (
         <div className="overflow-hidden rounded-xl border border-line bg-surface">
           <div className="hidden grid-cols-[1fr_1fr_1fr_1.4fr] gap-3 border-b border-line bg-paper px-3.5 py-2 text-[11px] tracking-wide text-muted uppercase sm:grid">
@@ -291,6 +298,7 @@ export function SubmissionInspector({
           )}
         </div>
       ) : null}
+      </div>
     </div>
   );
 }

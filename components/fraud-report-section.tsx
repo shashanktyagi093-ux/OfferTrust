@@ -190,6 +190,7 @@ export function FraudReportSection({
                         type="text"
                         required
                         minLength={10}
+                        aria-label={`Appeal explanation for ${rep.subject_label}`}
                         placeholder="Submit appeal explanation (min 10 chars)"
                         className="ot-input flex-1"
                       />

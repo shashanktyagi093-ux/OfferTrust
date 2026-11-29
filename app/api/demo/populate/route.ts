@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
-import { authenticate } from "@/lib/auth";
+import { authenticateSession } from "@/lib/auth";
 import { requestOfferAccess } from "@/lib/consent";
 import { getDb } from "@/lib/db";
 import { createDemoSample } from "@/lib/demo-samples";
@@ -21,41 +21,12 @@ import type { SessionUser } from "@/lib/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function loadSessionActor(email: string): SessionUser | null {
-  const row = authenticate(email, DEMO_PASSWORD);
-  if (!row) return null;
-  const memberships = getDb()
-    .prepare(
-      `SELECT m.org_id, m.org_role, m.is_authorized_issuer,
-              o.name AS org_name, o.approval_status
-         FROM memberships m
-         JOIN organizations o ON o.id = m.org_id
-        WHERE m.user_id = ?`,
-    )
-    .all(row.id) as unknown as Array<
-    Omit<SessionUser["memberships"][number], "is_authorized_issuer"> & {
-      is_authorized_issuer: number;
-    }
-  >;
-
-  return {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    platform_role: row.platform_role,
-    memberships: memberships.map((m) => ({
-      ...m,
-      is_authorized_issuer: Boolean(m.is_authorized_issuer),
-    })),
-  };
-}
-
 function ensureUnlinkedDocument(input: {
   ownerUserId: string;
   orgId: string;
   filename: string;
   bytes: Buffer;
-}) {
+}): string {
   const db = getDb();
   const existing = db
     .prepare(
@@ -90,26 +61,11 @@ function ensureUnlinkedDocument(input: {
   return id;
 }
 
-export async function POST(request: Request) {
-  const admin = loadSessionActor("admin@offertrust.demo");
-  const priya = loadSessionActor("hr@nexoralabs.example");
-  const daniel = loadSessionActor("hr@zephyrsystems.example");
-  const aisha = loadSessionActor("aisha@demo.offertrust");
-
-  if (!admin || !priya || !daniel || !aisha) {
-    return NextResponse.json(
-      { ok: false, message: "Demo seed accounts are unavailable." },
-      { status: 400 },
-    );
-  }
-
-  const db = getDb();
-  const actions: string[] = [];
-
-  // 1. Approve pending Fintrail org
-  const fintrail = db
+function ensureFintrailApproved(admin: SessionUser, actions: string[]): void {
+  const fintrail = getDb()
     .prepare("SELECT approval_status FROM organizations WHERE id = 'org-fintrail'")
     .get() as { approval_status: string } | undefined;
+
   if (fintrail?.approval_status === "PENDING") {
     const res = decideOrganization(
       admin,
@@ -119,15 +75,17 @@ export async function POST(request: Request) {
     );
     if (res.ok) actions.push("approved:Fintrail");
   }
+}
 
-  const originalBytes = Buffer.from(await createDemoSample("original"));
-  const alteredBytes = Buffer.from(await createDemoSample("altered"));
-
-  // 2. Ensure OT-001 (Aisha, Software Engineer) exists and has v1 + v2
+function ensureOt001AndRevision(
+  priya: SessionUser,
+  aisha: SessionUser,
+  sampleBytes: Buffer,
+  actions: string[],
+): string | undefined {
+  const db = getDb();
   let ot001 = db
-    .prepare(
-      "SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-001'",
-    )
+    .prepare("SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-001'")
     .get() as { id: string } | undefined;
 
   if (!ot001) {
@@ -135,7 +93,7 @@ export async function POST(request: Request) {
       ownerUserId: aisha.id,
       orgId: "org-nexora",
       filename: "OT-001-v1.pdf",
-      bytes: originalBytes,
+      bytes: sampleBytes,
     });
     const issued = issueOffer(priya, {
       orgId: "org-nexora",
@@ -183,18 +141,24 @@ export async function POST(request: Request) {
     }
   }
 
-  // 3. Issue OT-002 (Rohan, Software Engineer) so MIN_GROUP_SIZE=2 shows live benchmarks,
-  // plus OT-003 (Aisha, Product Analyst) so a suppressed <2 bucket also displays.
+  return ot001?.id;
+}
+
+function ensureBenchmarkCohortOffers(
+  priya: SessionUser,
+  aisha: SessionUser,
+  sampleBytes: Buffer,
+  actions: string[],
+): void {
+  const db = getDb();
   const rohan = db
     .prepare("SELECT id FROM users WHERE email = 'rohan@demo.offertrust'")
     .get() as { id: string } | undefined;
 
-  const ot002 = db
-    .prepare(
-      "SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-002'",
-    )
-    .get() as { id: string } | undefined;
-  if (!ot002 && rohan) {
+  if (
+    rohan &&
+    !db.prepare("SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-002'").get()
+  ) {
     const ot001RoleRow = db
       .prepare(
         `SELECT v.role_title
@@ -203,20 +167,18 @@ export async function POST(request: Request) {
           WHERE o.org_id = 'org-nexora' AND o.reference = 'OT-001'`,
       )
       .get() as { role_title: string } | undefined;
-    const cohortRole = ot001RoleRow?.role_title ?? "Software Engineer (SDE-1)";
-
     const docId = ensureUnlinkedDocument({
       ownerUserId: rohan.id,
       orgId: "org-nexora",
       filename: "OT-002-rohan.pdf",
-      bytes: originalBytes,
+      bytes: sampleBytes,
     });
     const res = issueOffer(priya, {
       orgId: "org-nexora",
       reference: "OT-002",
       candidateEmail: "rohan@demo.offertrust",
       documentId: docId,
-      roleTitle: cohortRole,
+      roleTitle: ot001RoleRow?.role_title ?? "Software Engineer (SDE-1)",
       level: "SDE-1",
       location: "Bengaluru",
       employmentType: "FULL_TIME",
@@ -231,17 +193,12 @@ export async function POST(request: Request) {
     if (res.ok) actions.push("issued:OT-002");
   }
 
-  const ot003 = db
-    .prepare(
-      "SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-003'",
-    )
-    .get() as { id: string } | undefined;
-  if (!ot003) {
+  if (!db.prepare("SELECT id FROM offers WHERE org_id = 'org-nexora' AND reference = 'OT-003'").get()) {
     const docId = ensureUnlinkedDocument({
       ownerUserId: aisha.id,
       orgId: "org-nexora",
       filename: "OT-003-aisha-analyst.pdf",
-      bytes: originalBytes,
+      bytes: sampleBytes,
     });
     const res = issueOffer(priya, {
       orgId: "org-nexora",
@@ -262,38 +219,50 @@ export async function POST(request: Request) {
     });
     if (res.ok) actions.push("issued:OT-003");
   }
+}
 
-  // 4. Upload Aisha's historical v1 match + altered salary discrepancy submissions
-  const subCount = db
-    .prepare(
-      "SELECT COUNT(*) AS c FROM candidate_submissions WHERE candidate_user_id = ?",
-    )
+async function ensureDemoSubmissions(
+  aisha: SessionUser,
+  ot001Id: string | undefined,
+  originalBytes: Buffer,
+  alteredBytes: Buffer,
+  actions: string[],
+): Promise<void> {
+  if (!ot001Id) return;
+  const subCount = getDb()
+    .prepare("SELECT COUNT(*) AS c FROM candidate_submissions WHERE candidate_user_id = ?")
     .get(aisha.id) as { c: number };
-  if (subCount.c === 0 && ot001) {
-    const s1 = await createCandidateSubmission(aisha, {
-      claimedCompany: "Nexora Labs",
-      claimedReference: "OT-001",
-      claimedRoleTitle: "Software Engineer",
-      offerId: ot001.id,
-      filename: "OT-001-v1.pdf",
-      mime: "application/pdf",
-      bytes: originalBytes,
-    });
-    if (s1.ok) actions.push("submitted:original-v1");
+  if (subCount.c > 0) return;
 
-    const s2 = await createCandidateSubmission(aisha, {
-      claimedCompany: "Nexora Labs",
-      claimedReference: "OT-001",
-      claimedRoleTitle: "Software Engineer",
-      offerId: ot001.id,
-      filename: "OT-001-altered.pdf",
-      mime: "application/pdf",
-      bytes: alteredBytes,
-    });
-    if (s2.ok) actions.push("submitted:altered-ctc");
-  }
+  const s1 = await createCandidateSubmission(aisha, {
+    claimedCompany: "Nexora Labs",
+    claimedReference: "OT-001",
+    claimedRoleTitle: "Software Engineer",
+    offerId: ot001Id,
+    filename: "OT-001-v1.pdf",
+    mime: "application/pdf",
+    bytes: originalBytes,
+  });
+  if (s1.ok) actions.push("submitted:original-v1");
 
-  // 5. Request consent from Daniel (Zephyr Systems) if none exists
+  const s2 = await createCandidateSubmission(aisha, {
+    claimedCompany: "Nexora Labs",
+    claimedReference: "OT-001",
+    claimedRoleTitle: "Software Engineer",
+    offerId: ot001Id,
+    filename: "OT-001-altered.pdf",
+    mime: "application/pdf",
+    bytes: alteredBytes,
+  });
+  if (s2.ok) actions.push("submitted:altered-ctc");
+}
+
+function ensureCrossRequestAndFraudCase(
+  daniel: SessionUser,
+  aisha: SessionUser,
+  actions: string[],
+): void {
+  const db = getDb();
   const reqCount = db
     .prepare(
       `SELECT COUNT(*) AS c FROM access_requests
@@ -309,7 +278,6 @@ export async function POST(request: Request) {
     if (req.ok) actions.push("requested:zephyr-consent");
   }
 
-  // 6. Seed one pending fraud investigation for Mira Admin
   const repCount = db
     .prepare("SELECT COUNT(*) AS c FROM fraud_reports")
     .get() as { c: number };
@@ -323,14 +291,38 @@ export async function POST(request: Request) {
     });
     if (rep.ok) actions.push("reported:fraud-case");
   }
+}
 
-  const accept = request.headers.get("accept") ?? "";
-  if (accept.includes("application/json")) {
+/**
+ * Idempotently seeds an end-to-end campus showcase dataset for judge evaluation.
+ */
+export async function POST(request: Request) {
+  const admin = authenticateSession("admin@offertrust.demo", DEMO_PASSWORD);
+  const priya = authenticateSession("hr@nexoralabs.example", DEMO_PASSWORD);
+  const daniel = authenticateSession("hr@zephyrsystems.example", DEMO_PASSWORD);
+  const aisha = authenticateSession("aisha@demo.offertrust", DEMO_PASSWORD);
+
+  if (!admin || !priya || !daniel || !aisha) {
+    return NextResponse.json(
+      { ok: false, message: "Demo seed accounts are unavailable." },
+      { status: 400 },
+    );
+  }
+
+  const actions: string[] = [];
+  const originalBytes = Buffer.from(await createDemoSample("original"));
+  const alteredBytes = Buffer.from(await createDemoSample("altered"));
+
+  ensureFintrailApproved(admin, actions);
+  const ot001Id = ensureOt001AndRevision(priya, aisha, originalBytes, actions);
+  ensureBenchmarkCohortOffers(priya, aisha, originalBytes, actions);
+  await ensureDemoSubmissions(aisha, ot001Id, originalBytes, alteredBytes, actions);
+  ensureCrossRequestAndFraudCase(daniel, aisha, actions);
+
+  if ((request.headers.get("accept") ?? "").includes("application/json")) {
     return NextResponse.json({ ok: true, actions });
   }
 
   const origin = new URL(request.url).origin;
-  return NextResponse.redirect(new URL("/demo?populated=1", origin), {
-    status: 303,
-  });
+  return NextResponse.redirect(new URL("/demo?populated=1", origin), { status: 303 });
 }

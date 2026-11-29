@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
 import { formatPaise } from "./money";
+import { createNotification, notifyOrgMembers } from "./notifications";
 import { nowIso } from "./time";
 import {
   SHAREABLE_FIELDS,
@@ -135,16 +136,13 @@ export function requestOfferAccess(
       },
     });
 
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-       VALUES (?, ?, 'ACCESS_REQUEST', ?, ?, '/app', ?)`,
-    ).run(
-      `notif-${randomUUID()}`,
-      candidate.id,
-      `${membership.org_name} requested verified offer access`,
-      `${actor.name} (${membership.org_name}) asked to view verified offer details: "${purpose}"`,
-      now,
-    );
+    createNotification(db, candidate.id, {
+      type: "ACCESS_REQUEST",
+      title: `${membership.org_name} requested verified offer access`,
+      body: `${actor.name} (${membership.org_name}) asked to view verified offer details: "${purpose}"`,
+      link: "/app",
+      createdAt: now,
+    });
   });
 
   return { ok: true, requestId };
@@ -311,21 +309,13 @@ export function grantOfferConsent(
       },
     });
 
-    const orgMembers = db
-      .prepare("SELECT user_id FROM memberships WHERE org_id = ?")
-      .all(recipientOrg.id) as Array<{ user_id: string }>;
-    for (const member of orgMembers) {
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-         VALUES (?, ?, 'CONSENT_GRANTED', ?, ?, '/hr', ?)`,
-      ).run(
-        `notif-${randomUUID()}`,
-        member.user_id,
-        `${actor.name} shared ${offer.reference} (v${version.version_no})`,
-        `Shared fields (${validFields.join(", ")}) until ${expiresAt.slice(0, 10)}.`,
-        now,
-      );
-    }
+    notifyOrgMembers(db, recipientOrg.id, {
+      type: "CONSENT_GRANTED",
+      title: `${actor.name} shared ${offer.reference} (v${version.version_no})`,
+      body: `Shared fields (${validFields.join(", ")}) until ${expiresAt.slice(0, 10)}.`,
+      link: "/hr",
+      createdAt: now,
+    });
   });
 
   return { ok: true, grantId };
@@ -392,21 +382,13 @@ export function revokeConsentGrant(
       },
     });
 
-    const orgMembers = db
-      .prepare("SELECT user_id FROM memberships WHERE org_id = ?")
-      .all(grant.recipient_org_id) as Array<{ user_id: string }>;
-    for (const member of orgMembers) {
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, type, title, body, link, created_at)
-         VALUES (?, ?, 'CONSENT_REVOKED', ?, ?, '/hr', ?)`,
-      ).run(
-        `notif-${randomUUID()}`,
-        member.user_id,
-        `${actor.name} revoked access to ${grant.reference}`,
-        `Consent grant for ${grant.recipient_org_name} was revoked.`,
-        now,
-      );
-    }
+    notifyOrgMembers(db, grant.recipient_org_id, {
+      type: "CONSENT_REVOKED",
+      title: `${actor.name} revoked access to ${grant.reference}`,
+      body: `Consent grant for ${grant.recipient_org_name} was revoked.`,
+      link: "/hr",
+      createdAt: now,
+    });
   });
 
   return { ok: true, offerId: grant.offer_id };

@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
-
-import { getSessionUser } from "@/lib/auth";
+import {
+  plainError,
+  redirectSeeOther,
+  requireFormActor,
+} from "@/lib/api-guards";
 import { submitFraudAppeal } from "@/lib/fraud";
 import { homeFor } from "@/lib/types";
 
@@ -11,34 +13,33 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const origin = new URL(request.url).origin;
-  const user = await getSessionUser();
-
-  if (!user) {
-    return NextResponse.redirect(new URL("/sign-in", origin), { status: 303 });
-  }
+  const guard = await requireFormActor(
+    request,
+    ["CANDIDATE", "HR", "COORDINATOR"],
+    "You are not authorized to appeal reports.",
+  );
+  if (!guard.ok) return guard.response;
 
   const { id } = await params;
   const form = await request.formData();
-  const appealText = String(form.get("appeal_text") ?? "");
-
-  const returnBase = homeFor(user.platform_role);
-  const result = submitFraudAppeal(user, { reportId: id, appealText });
+  const returnBase = homeFor(guard.user.platform_role);
+  const result = submitFraudAppeal(guard.user, {
+    reportId: id,
+    appealText: String(form.get("appeal_text") ?? ""),
+  });
 
   if (!result.ok) {
     if (result.code === "NOT_AUTHORIZED" || result.code === "NOT_FOUND") {
-      return new NextResponse(result.message, {
-        status: result.code === "NOT_AUTHORIZED" ? 403 : 404,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+      return plainError(
+        result.message,
+        result.code === "NOT_AUTHORIZED" ? 403 : 404,
+      );
     }
-    return NextResponse.redirect(
-      new URL(`${returnBase}?reportError=${encodeURIComponent(result.code)}`, origin),
-      { status: 303 },
+    return redirectSeeOther(
+      guard.origin,
+      `${returnBase}?reportError=${encodeURIComponent(result.code)}`,
     );
   }
 
-  return NextResponse.redirect(new URL(`${returnBase}?appealed=1`, origin), {
-    status: 303,
-  });
+  return redirectSeeOther(guard.origin, `${returnBase}?appealed=1`);
 }

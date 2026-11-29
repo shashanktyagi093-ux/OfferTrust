@@ -1,48 +1,40 @@
-import { NextResponse } from "next/server";
-
-import { getSessionUser, primaryMembership } from "@/lib/auth";
+import { primaryMembership } from "@/lib/auth";
+import {
+  plainError,
+  redirectSeeOther,
+  requireFormActor,
+} from "@/lib/api-guards";
 import { requestOfferAccess } from "@/lib/consent";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const origin = new URL(request.url).origin;
-  const user = await getSessionUser();
+  const guard = await requireFormActor(
+    request,
+    ["HR"],
+    "Only hiring-team accounts can request offer access.",
+  );
+  if (!guard.ok) return guard.response;
 
-  if (!user) {
-    return NextResponse.redirect(new URL("/sign-in", origin), { status: 303 });
-  }
-  if (user.platform_role !== "HR") {
-    return new NextResponse("Only hiring-team accounts can request offer access.", {
-      status: 403,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
-  }
-
-  const membership = primaryMembership(user);
+  const membership = primaryMembership(guard.user);
   if (!membership) {
-    return new NextResponse("No organization membership.", { status: 403 });
+    return plainError("No organization membership.", 403);
   }
 
   const form = await request.formData();
-  const candidateEmail = String(form.get("candidate_email") ?? "");
-  const purpose = String(form.get("purpose") ?? "");
-
-  const result = requestOfferAccess(user, {
+  const result = requestOfferAccess(guard.user, {
     requesterOrgId: membership.org_id,
-    candidateEmail,
-    purpose,
+    candidateEmail: String(form.get("candidate_email") ?? ""),
+    purpose: String(form.get("purpose") ?? ""),
   });
 
   if (!result.ok) {
-    return NextResponse.redirect(
-      new URL(`/hr?accessError=${encodeURIComponent(result.code)}`, origin),
-      { status: 303 },
+    return redirectSeeOther(
+      guard.origin,
+      `/hr?accessError=${encodeURIComponent(result.code)}`,
     );
   }
 
-  return NextResponse.redirect(new URL("/hr?accessRequested=1", origin), {
-    status: 303,
-  });
+  return redirectSeeOther(guard.origin, "/hr?accessRequested=1");
 }

@@ -40,6 +40,13 @@
   h3 {
     text-wrap: balance;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    @apply outline-2 outline-offset-2 outline-ink;
+  }
 }
 
 @layer components {
@@ -69,6 +76,12 @@
     @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2
       text-sm font-medium transition-colors border border-line-strong bg-surface
       text-ink hover:bg-paper;
+  }
+
+  .ot-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-3.5 py-2
+      text-sm font-medium transition-colors border border-line-strong bg-paper
+      text-ink hover:bg-neutral-soft;
   }
 
   .ot-pill {

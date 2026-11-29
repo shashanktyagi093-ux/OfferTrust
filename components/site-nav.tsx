@@ -130,6 +130,33 @@ export function SiteNav({ user }: { user: SessionUser | null }) {
           )}
         </div>
       </div>
+
+      <nav
+        aria-label="Mobile navigation"
+        className="flex items-center gap-1 overflow-x-auto border-t border-line/70 px-4 py-2 sm:hidden"
+      >
+        {links.map((link) => (
+          <Link
+            key={`mobile-${link.href}`}
+            href={link.href}
+            className="shrink-0 rounded-full px-3 py-1 text-xs text-muted no-underline hover:bg-neutral-soft hover:text-ink"
+          >
+            {link.label}
+          </Link>
+        ))}
+        <Link
+          href="/demo"
+          className="shrink-0 rounded-full px-3 py-1 text-xs text-muted no-underline hover:bg-neutral-soft hover:text-ink"
+        >
+          Demo
+        </Link>
+        <Link
+          href="/verify"
+          className="shrink-0 rounded-full px-3 py-1 text-xs text-muted no-underline hover:bg-neutral-soft hover:text-ink"
+        >
+          Verify receipt
+        </Link>
+      </nav>
     </header>
   );
 }
