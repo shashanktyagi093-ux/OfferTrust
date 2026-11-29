@@ -69,6 +69,7 @@ export default async function CandidateOfferDetail({
   const previewValuesByVersion: Record<string, SharePreviewValues> = {};
   for (const v of offer.versions) {
     previewValuesByVersion[v.id] = {
+      existence_only: "Verified offer held on OfferTrust",
       company: offer.org_name,
       role_title: v.location ? `${v.role_title} (${v.location})` : v.role_title,
       ctc_total: formatPaise(v.ctc_total_paise),

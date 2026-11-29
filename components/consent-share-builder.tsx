@@ -9,6 +9,7 @@ import {
 } from "@/lib/types";
 
 export interface SharePreviewValues {
+  existence_only: string;
   company: string;
   role_title: string;
   ctc_total: string;

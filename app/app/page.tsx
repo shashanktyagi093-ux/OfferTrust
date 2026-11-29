@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BlacklistBanner } from "@/components/blacklist-banner";
 import { FraudReportSection } from "@/components/fraud-report-section";
 import { NotificationsPanel } from "@/components/notifications-panel";
 import { OfferComparator } from "@/components/offer-comparator";
@@ -10,7 +11,10 @@ import {
   countActiveGrantsForCandidate,
   listAccessRequestsForCandidate,
 } from "@/lib/consent";
-import { listFraudReportsForReporter } from "@/lib/fraud";
+import {
+  getActiveBlacklistForUser,
+  listFraudReportsForReporter,
+} from "@/lib/fraud";
 import {
   listNotificationsForUser,
   listOffersForCandidate,
@@ -28,9 +32,11 @@ export const metadata = {
 
 const UPLOAD_ERROR_MESSAGES: Record<string, string> = {
   INVALID_COMPANY: "Enter the issuing company name (2 to 120 characters).",
-  INVALID_FILE: "Choose a PDF file to upload.",
-  FILE_TOO_LARGE: "PDF files must be 10 MB or smaller.",
-  NOT_A_PDF: "Only valid PDF documents (%PDF-) are accepted.",
+  INVALID_FILE: "Choose a PDF or image file (PNG, JPEG, WebP) to upload.",
+  FILE_TOO_LARGE: "Offer files must be 10 MB or smaller.",
+  NOT_A_PDF: "Only valid PDF (%PDF-), PNG, JPEG, or WebP files are accepted.",
+  UNSUPPORTED_FORMAT:
+    "Only valid PDF (%PDF-), PNG, JPEG, or WebP files are accepted.",
   OFFER_NOT_FOUND: "The selected offer record was not found for your account.",
   UPLOAD_FAILED: "Could not save your upload. Please try again.",
 };
@@ -78,6 +84,7 @@ export default async function CandidateHome({
     (r) => r.status === "PENDING",
   );
   const fraudReports = listFraudReportsForReporter(user.id);
+  const blacklistEntries = getActiveBlacklistForUser(user);
   const benchmarks = listCompensationBenchmarks();
 
   const firstName = user.name.split(" ")[0];
@@ -103,6 +110,8 @@ export default async function CandidateHome({
         title={`Hello, ${firstName}.`}
         description="The letters you received, held privately until you decide otherwise. Opening one calls the server with your session - the file is never public."
       />
+
+      <BlacklistBanner entries={blacklistEntries} />
 
       {params.uploaded === "1" ? (
         <div
@@ -161,7 +170,7 @@ export default async function CandidateHome({
           <div>
             <SectionTitle
               title="Upload offer letter"
-              hint="Private PDF · starts as Pending Verification"
+              hint="Private PDF or image · starts as Pending Verification"
             />
             <form
               action="/api/app/submissions"
@@ -251,19 +260,19 @@ export default async function CandidateHome({
                   htmlFor="file"
                   className="block text-[12px] font-medium"
                 >
-                  Offer letter PDF <span className="text-warn">*</span>
+                  Offer letter PDF or image <span className="text-warn">*</span>
                 </label>
                 <input
                   id="file"
                   name="file"
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                   required
                   className="mt-1.5 block w-full text-[13px] text-muted file:mr-3 file:rounded-full file:border file:border-line-strong file:bg-paper file:px-3.5 file:py-1.5 file:text-[12px] file:font-medium file:text-ink hover:file:bg-neutral-soft"
                 />
                 <p className="mt-1.5 text-[11px] text-muted">
-                  Validated server-side (%PDF- header, max 10 MB) and stored
-                  outside public web roots.
+                  Validated server-side (%PDF- or PNG/JPEG/WebP magic bytes, max
+                  10 MB) and stored outside public web roots.
                 </p>
               </div>
 
@@ -342,7 +351,9 @@ export default async function CandidateHome({
                             : missingSalary
                               ? "Salary fields unknown (missing annexure). Upload the annexure or await manual review."
                               : sub.is_duplicate
-                                ? "Matches an earlier upload from your account."
+                                ? sub.duplicate_reason === "SEMANTIC_MATCH"
+                                  ? "Matches an earlier upload from your account (same employer & offer reference/role)."
+                                  : "Matches an earlier upload from your account (exact SHA-256 file duplicate)."
                                 : `Uploaded ${formatDateTime(sub.created_at)} · awaiting issuer verification.`}
                         </p>
                       </div>
@@ -352,7 +363,10 @@ export default async function CandidateHome({
                         rel="noreferrer"
                         className="ot-btn-ghost"
                       >
-                        Open PDF <span aria-hidden>↗</span>
+                        {sub.filename.toLowerCase().endsWith(".pdf")
+                          ? "Open PDF"
+                          : "Open image"}{" "}
+                        <span aria-hidden>↗</span>
                       </a>
                     </li>
                   );

@@ -1,6 +1,9 @@
 import Link from "next/link";
 
 import { AuditChainVerifier } from "@/components/audit-chain-verifier";
+import { BlacklistBanner } from "@/components/blacklist-banner";
+import { CrossOfferChecker } from "@/components/cross-offer-checker";
+import { FraudReportSection } from "@/components/fraud-report-section";
 import { NotificationsPanel } from "@/components/notifications-panel";
 import { SubmissionInspector } from "@/components/submission-inspector";
 import { PageHeader, EmptyState, SectionTitle, Stat } from "@/components/ui";
@@ -11,6 +14,10 @@ import {
   listSharedOffersForOrg,
 } from "@/lib/consent";
 import { getDb } from "@/lib/db";
+import {
+  getActiveBlacklistForUser,
+  listFraudReportsForReporter,
+} from "@/lib/fraud";
 import { formatPaise } from "@/lib/money";
 import { listOffersForOrg } from "@/lib/offers";
 import {
@@ -34,6 +41,8 @@ const ISSUE_ERRORS: Record<string, string> = {
     "Only an authorized issuer at this organization can publish an offer.",
   ORG_NOT_APPROVED:
     "This organization is not approved yet, so issuance is locked.",
+  ORG_BLACKLISTED:
+    "Offer issuance is suspended while an active blacklist entry applies to this organization or issuer.",
   CANDIDATE_NOT_FOUND: "No candidate account matches that email.",
   REFERENCE_EXISTS: "That offer reference already exists for this organization.",
   INVALID_REFERENCE: "Use a reference such as OT-001 (letters, digits, hyphens).",
@@ -55,6 +64,9 @@ export default async function HrHome({
     verifyError?: string;
     accessRequested?: string;
     accessError?: string;
+    reported?: string;
+    appealed?: string;
+    reportError?: string;
   }>;
 }) {
   const user = await requireUser(["HR"]);
@@ -85,6 +97,8 @@ export default async function HrHome({
   const sharedOffers = listSharedOffersForOrg(org.id);
   const inactiveGrantsCount = countInactiveGrantsForOrg(org.id);
   const notifications = listNotificationsForUser(user.id);
+  const blacklistEntries = getActiveBlacklistForUser(user);
+  const fraudReports = listFraudReportsForReporter(user.id);
   const auditCheck = verifyAuditChain(getDb());
   const issuers = members.filter((member) => member.is_authorized_issuer === 1);
   const latestDecision = getLatestApproval(org.id);
@@ -111,7 +125,7 @@ export default async function HrHome({
             >
               <span className="size-1.5 rounded-full bg-current" />
               {org.approval_status === "APPROVED"
-                ? "Organization approved"
+                ? "Verified Employer"
                 : org.approval_status === "PENDING"
                   ? "Approval pending"
                   : "Suspended"}
@@ -124,6 +138,8 @@ export default async function HrHome({
           </>
         }
       />
+
+      <BlacklistBanner entries={blacklistEntries} />
 
       {params.issued ? (
         <div
@@ -691,6 +707,14 @@ export default async function HrHome({
                     </div>
 
                     <dl className="grid gap-2 sm:grid-cols-3">
+                      {item.existence_only ? (
+                        <div className="rounded-lg bg-paper px-3 py-2 text-[12px] sm:col-span-3">
+                          <dt className="text-muted">Offer status claim</dt>
+                          <dd className="font-medium">
+                            Verified offer held on OfferTrust (detailed terms withheld by candidate)
+                          </dd>
+                        </div>
+                      ) : null}
                       {item.company !== null ? (
                         <div className="rounded-lg bg-paper px-3 py-2 text-[12px]">
                           <dt className="text-muted">Company</dt>
@@ -742,6 +766,9 @@ export default async function HrHome({
             )}
           </div>
 
+        <div className="space-y-4">
+          <CrossOfferChecker />
+
           <form
             action="/api/hr/access-requests"
             method="post"
@@ -786,7 +813,15 @@ export default async function HrHome({
             </button>
           </form>
         </div>
+        </div>
       </section>
+
+      <FraudReportSection
+        reports={fraudReports}
+        reportedFlag={params.reported === "1"}
+        appealedFlag={params.appealed === "1"}
+        reportError={params.reportError}
+      />
     </div>
   );
 }

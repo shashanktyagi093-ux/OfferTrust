@@ -167,6 +167,66 @@ export function FrontpageExperience({
               </Link>
             ))}
           </div>
+
+          <div className="ot-card mt-6 space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="ot-label">Quick Demo Access (Judges)</p>
+                <p className="mt-1 text-[12.5px] text-muted">
+                  1-click instant role login (password:{" "}
+                  <span className="ot-mono text-ink">demo1234</span>) or{" "}
+                  <Link href="/demo" className="ot-link text-ink">
+                    load full scenario &amp; sample PDFs →
+                  </Link>
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                {
+                  label: "Aisha · Candidate",
+                  email: "aisha@demo.offertrust",
+                  role: "CANDIDATE",
+                },
+                {
+                  label: "Priya · Company A HR",
+                  email: "hr@nexoralabs.example",
+                  role: "HR",
+                },
+                {
+                  label: "Daniel · Company B HR",
+                  email: "hr@zephyrsystems.example",
+                  role: "HR",
+                },
+                {
+                  label: "Dev · Coordinator",
+                  email: "coordinator@offertrust.demo",
+                  role: "COORDINATOR",
+                },
+                {
+                  label: "Mira · Admin",
+                  email: "admin@offertrust.demo",
+                  role: "ADMIN",
+                },
+              ].map((demo) => (
+                <form
+                  key={demo.email}
+                  action="/api/auth/sign-in"
+                  method="post"
+                >
+                  <input type="hidden" name="email" value={demo.email} />
+                  <input type="hidden" name="password" value="demo1234" />
+                  <input type="hidden" name="role" value={demo.role} />
+                  <button
+                    type="submit"
+                    className="ot-btn-secondary py-1.5 text-[12px]"
+                  >
+                    {demo.label} →
+                  </button>
+                </form>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
     </>

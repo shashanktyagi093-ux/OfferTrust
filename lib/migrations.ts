@@ -300,6 +300,30 @@ CREATE TABLE IF NOT EXISTS blacklist_entries (
 CREATE INDEX IF NOT EXISTS idx_blacklist_status ON blacklist_entries(status, created_at);
 `;
 
+const MIGRATION_7_HARDENING = `
+ALTER TABLE candidate_submissions ADD COLUMN duplicate_reason TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents(sha256);
+CREATE INDEX IF NOT EXISTS idx_submissions_semantic ON candidate_submissions(candidate_user_id, claimed_company, claimed_reference);
+CREATE INDEX IF NOT EXISTS idx_blacklist_user ON blacklist_entries(subject_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_blacklist_org ON blacklist_entries(subject_org_id, status);
+CREATE INDEX IF NOT EXISTS idx_fraud_subject_org ON fraud_reports(subject_org_id);
+CREATE INDEX IF NOT EXISTS idx_fraud_subject_user ON fraud_reports(subject_user_id);
+
+-- Enforce append-only immutability on audit_events at the database layer.
+CREATE TRIGGER IF NOT EXISTS audit_events_immutable_update
+BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_events_immutable_delete
+BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+`;
+
 interface Migration {
   version: number;
   name: string;
@@ -313,6 +337,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: "phase4_5_verification", sql: MIGRATION_4_PHASE4_5_VERIFICATION },
   { version: 5, name: "phase6_consent", sql: MIGRATION_5_PHASE6_CONSENT },
   { version: 6, name: "phase7_fraud_blacklist", sql: MIGRATION_6_PHASE7_FRAUD },
+  { version: 7, name: "hardening_indexes_and_audit_triggers", sql: MIGRATION_7_HARDENING },
 ];
 
 export function migrate(db: DatabaseSync): void {

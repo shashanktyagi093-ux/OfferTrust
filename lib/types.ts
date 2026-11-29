@@ -18,6 +18,7 @@ export type VerificationStatus =
   | "EXPIRED";
 
 export const SHAREABLE_FIELDS = [
+  "existence_only",
   "company",
   "role_title",
   "ctc_total",
@@ -30,6 +31,7 @@ export const SHAREABLE_FIELDS = [
 export type ShareableField = (typeof SHAREABLE_FIELDS)[number];
 
 export const SHAREABLE_FIELD_LABELS: Record<ShareableField, string> = {
+  existence_only: "Offer existence only (verified offer held)",
   company: "Issuing company",
   role_title: "Role & location",
   ctc_total: "Total CTC",

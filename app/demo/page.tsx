@@ -4,17 +4,25 @@ import { getSessionUser } from "@/lib/auth";
 import { DEMO_SAMPLES } from "@/lib/demo-samples";
 import { homeFor } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Try the demo - OfferTrust" };
 
 const accounts = [
   { name: "Priya · Issuing HR", email: "hr@nexoralabs.example", group: "hiring", purpose: "Publish and review Nexora's official offers." },
   { name: "Aisha · Candidate", email: "aisha@demo.offertrust", group: "candidate", purpose: "Upload a letter and choose which fields to share." },
-  { name: "Daniel · Recruiter", email: "hr@zephyrsystems.example", group: "hiring", purpose: "See only the fields Aisha authorizes." },
+  { name: "Daniel · Recruiter", email: "hr@zephyrsystems.example", group: "hiring", purpose: "See only the fields Aisha authorizes and run cross-checks." },
+  { name: "Dev · Coordinator", email: "coordinator@offertrust.demo", group: "staff", purpose: "Monitor placement macro-analytics and fraud catch rates." },
   { name: "Mira · Admin", email: "admin@offertrust.demo", group: "staff", purpose: "Review organizations, fraud reports and appeals." },
 ];
 
-export default async function DemoPage() {
+export default async function DemoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ populated?: string }>;
+}) {
   const user = await getSessionUser();
+  const params = await searchParams;
   return (
     <div className="mx-auto max-w-4xl space-y-9">
       <header className="max-w-2xl">
@@ -27,6 +35,32 @@ export default async function DemoPage() {
         </p>
         <p className="mt-3 text-sm text-muted">All people, companies and downloadable letters in this walkthrough are fictional.</p>
       </header>
+
+      <section className="ot-card flex flex-wrap items-center justify-between gap-4 border-line-strong bg-paper/80 p-5">
+        <div className="max-w-xl">
+          <p className="ot-label">One-click campus showcase</p>
+          <p className="mt-1 text-sm text-muted">
+            Idempotently pre-populate OT-001 (v1 &amp; v2), OT-002 benchmark
+            cohort, authentic + altered candidate uploads, a Zephyr cross-offer
+            request, and a pending fraud report.
+          </p>
+        </div>
+        <form action="/api/demo/populate" method="post">
+          <button type="submit" className="ot-btn-primary">
+            Load Full Campus Demo Scenario →
+          </button>
+        </form>
+      </section>
+
+      {params.populated === "1" ? (
+        <div
+          role="status"
+          className="ot-card border-verify/30 bg-verify-soft/60 px-4 py-3 text-sm text-verify"
+        >
+          Full campus demo scenario populated. Use any 1-click sign-in button
+          below to explore each role immediately.
+        </div>
+      ) : null}
 
       <section aria-labelledby="demo-accounts" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -47,8 +81,24 @@ export default async function DemoPage() {
             <article className="ot-card flex flex-col items-start gap-2 p-4" key={account.email}>
               <h3 className="font-medium">{account.name}</h3>
               <p className="text-sm text-muted">{account.purpose}</p>
-              <p className="break-all text-sm">{account.email}</p>
-              {!user ? <Link className="ot-link mt-auto pt-2 text-sm" href={`/sign-in?role=${account.group}&email=${encodeURIComponent(account.email)}`}>Continue to sign in →</Link> : null}
+              <p className="ot-mono break-all text-xs text-muted">{account.email}</p>
+              <div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
+                <form action="/api/auth/sign-in" method="post">
+                  <input type="hidden" name="email" value={account.email} />
+                  <input type="hidden" name="password" value="demo1234" />
+                  <button type="submit" className="ot-btn-secondary py-1.5 text-xs">
+                    1-click sign in →
+                  </button>
+                </form>
+                {!user ? (
+                  <Link
+                    className="ot-link text-xs"
+                    href={`/sign-in?role=${account.group}&email=${encodeURIComponent(account.email)}`}
+                  >
+                    Continue to sign in →
+                  </Link>
+                ) : null}
+              </div>
             </article>
           ))}
         </div>

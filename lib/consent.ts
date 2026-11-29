@@ -51,6 +51,7 @@ export interface SharedOfferProjection {
   is_superseded: boolean;
   expires_at: string;
   allowed_fields: ShareableField[];
+  existence_only: boolean;
   company: string | null;
   role_title: string | null;
   ctc_total: string | null;
@@ -544,6 +545,7 @@ export function listSharedOffersForOrg(
         Boolean(row.current_version_id) && row.current_version_id !== row.version_id,
       expires_at: row.expires_at,
       allowed_fields: [...allowed],
+      existence_only: allowed.has("existence_only"),
       company: allowed.has("company") ? row.issuing_org_name : null,
       role_title: allowed.has("role_title")
         ? row.location
@@ -559,4 +561,78 @@ export function listSharedOffersForOrg(
       status: allowed.has("status") ? row.status : null,
     };
   });
+}
+
+export interface CrossOfferCheckResult {
+  candidateFound: boolean;
+  candidateName: string | null;
+  hasActiveConsent: boolean;
+  hasPendingRequest: boolean;
+  sharedOffers: SharedOfferProjection[];
+  message: string;
+}
+
+/**
+ * Cross-offer check for external HR (Company B):
+ * Strictly returns ONLY candidate-consented offer fields. If no consent is
+ * active, returns zero details about whether or which offers the candidate holds.
+ */
+export function checkCandidateCrossOffer(
+  requesterOrgId: string,
+  candidateEmail: string,
+): CrossOfferCheckResult {
+  const email = candidateEmail.trim().toLowerCase();
+  const db = getDb();
+  const candidate = db
+    .prepare(
+      "SELECT id, name, email, platform_role FROM users WHERE lower(email) = ?",
+    )
+    .get(email) as
+    | { id: string; name: string; email: string; platform_role: string }
+    | undefined;
+
+  if (!candidate || candidate.platform_role !== "CANDIDATE") {
+    return {
+      candidateFound: false,
+      candidateName: null,
+      hasActiveConsent: false,
+      hasPendingRequest: false,
+      sharedOffers: [],
+      message: "No candidate account matches that email.",
+    };
+  }
+
+  const sharedOffers = listSharedOffersForOrg(requesterOrgId).filter(
+    (s) => s.candidate_email.toLowerCase() === email,
+  );
+
+  if (sharedOffers.length > 0) {
+    return {
+      candidateFound: true,
+      candidateName: candidate.name,
+      hasActiveConsent: true,
+      hasPendingRequest: false,
+      sharedOffers,
+      message: `${candidate.name} has authorized ${sharedOffers.length} shared offer view(s) for your organization.`,
+    };
+  }
+
+  const pending = db
+    .prepare(
+      `SELECT id FROM access_requests
+        WHERE requester_org_id = ? AND candidate_user_id = ? AND status = 'PENDING'
+        LIMIT 1`,
+    )
+    .get(requesterOrgId, candidate.id) as { id: string } | undefined;
+
+  return {
+    candidateFound: true,
+    candidateName: candidate.name,
+    hasActiveConsent: false,
+    hasPendingRequest: Boolean(pending),
+    sharedOffers: [],
+    message: pending
+      ? `Consent request is pending with ${candidate.name}. Private offer details are hidden until approved.`
+      : `No active consent from ${candidate.name}. Send an access request to check verified offer status.`,
+  };
 }

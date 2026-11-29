@@ -5,12 +5,14 @@ A transparent, verified recruitment offer portal. Candidates keep their offer le
 Built for the **Codex Monarch Community / PromptWars 2026** hackathon.
 All seeded accounts, organizations, and downloadable sample letters are fictional demo data.
 
-> **Status: Phases 1–7 complete and verified (75/75 automated checks passing).**
-> Interactive walkthrough, downloadable sample PDFs, side-by-side evidence inspector,
-> optional Gemini AI extraction/explanation, **Revised Offer Timeline**, selective
-> consent sharing, **HMAC-SHA256 signed verification receipts (`/verify`)**,
-> **Fixed vs. Variable offer comparator**, package benchmarks, and fraud reporting +
-> blacklist appeals are live.
+> **Status: Phases 1–7 & PromptWars 2026 Audit complete and verified (80/80 automated checks passing).**
+> Includes **Quick Demo Access (Judges)** 1-click sign-in, **`/demo` Full Campus Scenario populator**,
+> PDF & PNG/JPEG/WebP image upload extraction, exact SHA-256 + semantic duplicate detection,
+> side-by-side evidence inspector, optional Gemini AI extraction & `"Explain this discrepancy"`,
+> **Revised Offer Timeline**, `existence_only` & field-level **Consent Manager** with
+> `/api/hr/cross-check`, **HMAC-SHA256 verification receipts (`/verify`)**, Fixed vs. Variable
+> offer comparator & `/transparency` benchmarks, Coordinator macro-analytics, and active
+> blacklist enforcement (`ORG_BLACKLISTED`) with appeals.
 
 ---
 
@@ -21,15 +23,15 @@ npm install
 npm run dev          # http://localhost:3000
 ```
 
-Open **`http://localhost:3000/demo`** for the **60-second judge walkthrough** and 4 downloadable sample PDFs (`OT-001-v1.pdf`, `OT-001-altered.pdf`, `OT-001-v2.pdf`, `OT-001-missing-annexure.pdf`).
+Open **`http://localhost:3000`** for **1-click Judge Demo Access**, or **`http://localhost:3000/demo`** to **Load Full Campus Demo Scenario** and download the 4 sample PDFs (`OT-001-v1.pdf`, `OT-001-altered.pdf`, `OT-001-v2.pdf`, `OT-001-missing-annexure.pdf`).
 
 ### Verification & Utility Commands
 
 ```bash
 npm run typecheck    # TypeScript strict check
 npm run lint         # ESLint check
-npm run build        # Production build (31 routes)
-npm run check:all    # Spins up isolated production server & runs all 73 checks
+npm run build        # Production build
+npm run check:all    # Spins up isolated production server & runs all 80 checks
 npm run db:reset     # Wipe var/ and reseed on next request
 ```
 
@@ -57,23 +59,22 @@ Self-registration (`Create account`) is also available on `/sign-in` for Candida
 
 | Challenge Module | Implemented Capability | Route / Module |
 |---|---|---|
-| **Candidate Portal** | Sign up/in, private PDF upload, track `OFFERED` / `ACCEPTED` (pinned to version) / `DECLINED` / `WITHDRAWN` / `JOINED`, notifications, selective field sharing, Fixed vs. Variable offer comparator | `/app`, `/app/offers/[id]`, `lib/submissions.ts`, `lib/consent.ts`, `components/offer-comparator.tsx` |
-| **HR & Company Portal** | Admin-gated org approval, publish immutable official `v1`/`v2` offers, side-by-side verification inspector, request & view consent-shared offers | `/hr`, `/hr/offers/[id]`, `lib/offers.ts`, `lib/verification.ts` |
-| **Offer Verification System** | Structured PDF extraction with page & verbatim source evidence, historical version matching (`Matches v1 · Superseded`), SHA-256 duplicate detection, `"Explain this discrepancy"`, HMAC-SHA256 signed receipts | `lib/extractor.ts`, `lib/gemini-extractor.ts`, `lib/gemini-explainer.ts`, `lib/receipts.ts`, `/verify` |
-| **Transparency Dashboard** | Aggregate compensation benchmarks (`Min / Avg / Max`), lifecycle distribution, verification health, `MIN_GROUP_SIZE = 2` privacy suppression | `/transparency`, `/coordinator`, `lib/transparency.ts` |
-| **Blacklist & Fraud Reporting** | Private fraud reports, admin investigation queue with mandatory written reasons, active/lifted blacklist registry, appeals & resolution | `/app` (report/appeal), `/admin` (investigate/blacklist), `lib/fraud.ts` |
-| **Tamper-Evident Audit** | SQLite append-only version triggers + SHA-256 hash-chained `audit_events` with live verification endpoint & UI | `lib/audit.ts`, `/api/audit/verify`, `components/audit-chain-verifier.tsx` |
+| **Candidate Portal** | Sign up/in, private PDF & image (`PNG`/`JPEG`/`WebP`) upload, lifecycle tracking (`OFFERED` / `ACCEPTED` / `DECLINED` / `WITHDRAWN` / `JOINED`), notifications, selective + `existence_only` consent sharing with live recipient preview, Fixed vs. Variable offer comparator | `/app`, `/app/offers/[id]`, `lib/submissions.ts`, `lib/consent.ts`, `components/offer-comparator.tsx` |
+| **HR & Company Portal** | Admin-gated `Verified Employer` status, publish immutable official `v1`/`v2` offers (blocked if blacklisted), side-by-side evidence inspector, cross-offer verification lookup (`/api/hr/cross-check`), consent-shared offer view | `/hr`, `/hr/offers/[id]`, `/api/hr/cross-check`, `components/cross-offer-checker.tsx` |
+| **Offer Verification & Duplicate Engine** | Structured PDF/image extraction with page & verbatim source evidence, historical matching (`Matches v1 · Superseded`), exact SHA-256 + `SEMANTIC_MATCH` duplicate detection, `"Explain this discrepancy"`, HMAC-SHA256 signed receipts | `lib/extractor.ts`, `lib/gemini-extractor.ts`, `lib/gemini-explainer.ts`, `lib/receipts.ts`, `/verify` |
+| **Transparency & Macro-Analytics** | Aggregate compensation benchmarks (`Min / Avg / Max` + Fixed vs. Variable averages), lifecycle distribution, turnaround & fraud catch rates, strict `MIN_GROUP_SIZE = 2` PII-free suppression | `/transparency`, `/coordinator`, `lib/transparency.ts` |
+| **Blacklist, Fraud Reporting & Appeals** | Candidate/HR/Coordinator fraud reporting, admin investigation queue, active blacklist banner + automatic `ORG_BLACKLISTED` issuance lock, appeals & resolution | `/app`, `/hr`, `/coordinator`, `/admin`, `components/blacklist-banner.tsx`, `lib/fraud.ts` |
+| **DB Hardening & Tamper-Evident Audit** | SQLite schema indexes, append-only triggers on `offer_versions` and `audit_events`, SHA-256 hash chain with live verification | `lib/migrations.ts`, `lib/audit.ts`, `/api/audit/verify`, `components/audit-chain-verifier.tsx` |
 
 ---
 
-## 60-Second Judge Walkthrough (`/demo`)
+## 90-Second Judge Walkthrough (`/demo`)
 
-1. **Publish official offer (`/hr`)**: Sign in as **Priya Menon** → publish pre-filled `OT-001 v1` (₹10,00,000 fixed + ₹2,00,000 variable = ₹12,00,000 CTC, joining `2027-02-01`).
-2. **Upload authentic & tampered PDFs (`/app`)**: Download the sample PDFs from `/demo#sample-letters`. Sign in as **Aisha Rahman** → upload `OT-001-v1.pdf` and `OT-001-altered.pdf` (claims ₹12,00,000 fixed / ₹0 variable while keeping headline CTC ₹12,00,000).
-3. **Inspect AI evidence & discrepancy (`/hr`)**: As Priya, open the **Candidate verification queue** → see `2 mismatches · 0 missing · issuer review needed`, click **View source** to jump to the verbatim PDF clause, click **Explain this discrepancy**, and record **Reject** with reason.
-4. **Revised Offer Timeline (`/hr/offers/[id]` → `/app/offers/[id]`)**: Publish `v2` moving joining date to `2027-02-15`. Re-uploading `OT-001-v1.pdf` now shows **`Matches v1 · Superseded by v2`** instead of flagging a false error.
-5. **Consent-gated sharing & revocation (`/app/offers/[id]` → `/hr`)**: Share only `Issuing company` + `Total CTC` with **Zephyr Systems** (previewing exact recipient fields first). Verify **Daniel Vaz** sees only those fields (never fixed/variable pay or the PDF). Revoke access and refresh Daniel's screen to see the revoked state.
-6. **Fraud report, blacklist & appeal (`/app` → `/admin`)**: File a fraud report as Aisha, confirm & blacklist as **Mira Kapoor**, submit an appeal, and resolve it (`LIFT_BLACKLIST`).
+1. **Instant Scenario Setup (`/demo`)**: Click **`Load Full Campus Demo Scenario →`** (`POST /api/demo/populate`), then use the **1-click sign-in** buttons there (or on `/` under **Quick Demo Access (Judges)**) to switch perspectives instantly (`demo1234`).
+2. **Candidate Portal (`Aisha · /app`)**: Inspect `OT-001` (`₹10L` fixed + `₹2L` variable = `₹12L`), check the **Fixed vs. Variable pay comparator**, and upload a PDF or PNG scan (duplicate uploads trigger exact SHA-256 or `SEMANTIC_MATCH` warnings).
+3. **Company A HR (`Priya · /hr`)**: Inspect Aisha's `OT-001-altered.pdf` upload (`Fixed pay` mismatch + verbatim clause links + **`Explain this discrepancy`**), view `OT-001` revision timeline (`v1` → `v2`), and reject tampered submissions with a mandatory written reason.
+4. **Granular Consent & Cross-Offer Check (`Aisha` → `Daniel · /hr`)**: Grant **Zephyr Systems** `existence_only` or selected fields on `/app/offers/[id]` (verifying the live **Recipient preview** and HMAC **`/verify`** receipt), then run **Cross-offer check** (`/api/hr/cross-check`) as **Daniel**. Revoke access and refresh Daniel's `/hr` view to confirm immediate revocation.
+5. **Transparency, Macro-Analytics & Blacklist Enforcement (`/transparency`, `/coordinator`, `/admin`)**: Inspect Fixed/Variable benchmarks + `< 2` suppression on `/transparency`, placement & fraud catch rates on `/coordinator`, and file/confirm/appeal a blacklist case (confirming `ORG_BLACKLISTED` blocks HR revisions until Admin resolves the appeal with `LIFT_BLACKLIST`).
 
 ---
 
@@ -91,19 +92,19 @@ Self-registration (`Create account`) is also available on `/sign-in` for Candida
 
 ## Edge Cases & Measured Evaluation Results
 
-Run on `2026-11-29` via `npm run check:all` against an isolated production Next.js server (`var/checks/latest-results.json`, `provider: local-pdf-parser`):
+Run on `2026-11-29` via `npm run check:all` against an isolated production Next.js server (`var/checks/run-jqLhq8/results.json`, `provider: local-pdf-parser`):
 
-### Automated Test Suites (75/75 Passed)
+### Automated Test Suites (80/80 Passed)
 
 | Suite | Scope | Passed | Duration |
 |---|---|---|---|
-| `phase1-check.mjs` | Auth, role routing, private PDF boundary (`200`/`401`/`403`/`404`) | **17 / 17** | 1,262 ms |
-| `phase2-check.mjs` | Org approval, immutable `v1` issuance, triggers, paise math | **19 / 19** | 797 ms |
-| `phase3-check.mjs` | PDF magic-byte validation, status lifecycle, `accepted_version_id`, notifications | **13 / 13** | 609 ms |
-| `phase4-5-check.mjs` | Clause extraction, duplicate detection, tampered fixed-pay discrepancy, `v2` timeline | **6 / 6** | 933 ms |
-| `phase6-check.mjs` | Access requests, field-level server projection, revocation, `< 2` suppression | **5 / 5** | 412 ms |
-| `phase7-check.mjs` | Private fraud reporting, admin blacklist, appeal & blacklist lift | **5 / 5** | 390 ms |
-| `privacy-check.mjs` | All 8 edge cases, demo samples, discrepancy explainer, `/api/audit/verify`, `/verify` signed receipt & comparator | **10 / 10** | — |
+| `phase1-check.mjs` | Auth, role routing, private PDF boundary (`200`/`401`/`403`/`404`) | **17 / 17** | 1,559 ms |
+| `phase2-check.mjs` | Org approval, immutable `v1` issuance, triggers, paise math | **19 / 19** | 862 ms |
+| `phase3-check.mjs` | PDF magic-byte validation, status lifecycle, `accepted_version_id`, notifications | **13 / 13** | 721 ms |
+| `phase4-5-check.mjs` | Clause extraction, duplicate detection, tampered fixed-pay discrepancy, `v2` timeline | **6 / 6** | 1,200 ms |
+| `phase6-check.mjs` | Access requests, field-level server projection, revocation, `< 2` suppression | **5 / 5** | 565 ms |
+| `phase7-check.mjs` | Private fraud reporting, admin blacklist, appeal & blacklist lift | **5 / 5** | 400 ms |
+| `privacy-check.mjs` | Edge cases, PNG fallback, `SEMANTIC_MATCH`, `/api/hr/cross-check`, `ORG_BLACKLISTED` block + lift, `/api/demo/populate`, `/verify` receipt & comparator | **15 / 15** | 1,678 ms |
 
 ### Extraction Accuracy & Latency (9-Sample Evaluation Set)
 

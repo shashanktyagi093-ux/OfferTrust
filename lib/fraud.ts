@@ -77,11 +77,15 @@ export function submitFraudReport(
 ):
   | { ok: true; reportId: string }
   | { ok: false; code: string; message: string } {
-  if (actor.platform_role !== "CANDIDATE" && actor.platform_role !== "HR") {
+  if (
+    actor.platform_role !== "CANDIDATE" &&
+    actor.platform_role !== "HR" &&
+    actor.platform_role !== "COORDINATOR"
+  ) {
     return {
       ok: false,
       code: "NOT_AUTHORIZED",
-      message: "Only candidates and hiring-team members can submit reports.",
+      message: "Only candidates, hiring-team members, and coordinators can submit reports.",
     };
   }
 
@@ -505,4 +509,48 @@ export function resolveFraudAppeal(
   });
 
   return { ok: true };
+}
+
+export interface ActiveBlacklistRow {
+  id: string;
+  subject_type: string;
+  subject_org_id: string | null;
+  subject_user_id: string | null;
+  subject_label: string;
+  report_id: string | null;
+  reason: string;
+  created_at: string;
+  report_status: string | null;
+  appeal_text: string | null;
+  appeal_resolution_reason: string | null;
+}
+
+export function getActiveBlacklistForUser(user: SessionUser): ActiveBlacklistRow[] {
+  const db = getDb();
+  const orgIds = user.memberships.map((m) => m.org_id);
+  const baseQuery = `SELECT b.id, b.subject_type, b.subject_org_id, b.subject_user_id, b.subject_label,
+         b.report_id, b.reason, b.created_at,
+         r.status AS report_status, r.appeal_text, r.appeal_resolution_reason
+    FROM blacklist_entries b
+    LEFT JOIN fraud_reports r ON r.id = b.report_id
+   WHERE b.status = 'ACTIVE'`;
+
+  if (orgIds.length > 0) {
+    const placeholders = orgIds.map(() => "?").join(", ");
+    return db
+      .prepare(
+        `${baseQuery}
+           AND (b.subject_user_id = ? OR b.subject_org_id IN (${placeholders}))
+         ORDER BY b.created_at DESC`,
+      )
+      .all(user.id, ...orgIds) as unknown as ActiveBlacklistRow[];
+  }
+
+  return db
+    .prepare(
+      `${baseQuery}
+         AND b.subject_user_id = ?
+       ORDER BY b.created_at DESC`,
+    )
+    .all(user.id) as unknown as ActiveBlacklistRow[];
 }

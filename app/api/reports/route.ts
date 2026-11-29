@@ -14,8 +14,12 @@ export async function POST(request: Request) {
   if (!user) {
     return NextResponse.redirect(new URL("/sign-in", origin), { status: 303 });
   }
-  if (user.platform_role !== "CANDIDATE" && user.platform_role !== "HR") {
-    return new NextResponse("Only candidates and HR can submit fraud reports.", {
+  if (
+    user.platform_role !== "CANDIDATE" &&
+    user.platform_role !== "HR" &&
+    user.platform_role !== "COORDINATOR"
+  ) {
+    return new NextResponse("Only candidates, HR, and coordinators can submit fraud reports.", {
       status: 403,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });

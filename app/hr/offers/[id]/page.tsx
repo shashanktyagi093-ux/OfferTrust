@@ -91,7 +91,9 @@ export default async function HrOfferDetail({
           role="alert"
           className="ot-card border-warn/30 bg-warn-soft/70 px-4 py-3 text-[13px] text-warn"
         >
-          Status update failed ({query.error}).
+          {query.error === "ORG_BLACKLISTED"
+            ? "Offer revisions are blocked while an active blacklist entry applies to this organization or issuer."
+            : `Action failed (${query.error}).`}
         </div>
       ) : null}
 

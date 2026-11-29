@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { appendAudit } from "./audit";
 import { getDb, transaction } from "./db";
-import { extractOfferFromPdf, type ExtractedOfferData } from "./extractor";
+import { extractOfferFromDocument, type ExtractedOfferData } from "./extractor";
 import { STORAGE_DIR } from "./paths";
 import { nowIso } from "./time";
 import type { SessionUser, VerificationStatus } from "./types";
@@ -25,6 +25,7 @@ export interface UploadResultOk {
   documentId: string;
   sha256: string;
   isDuplicate: boolean;
+  duplicateReason: "EXACT_FILE_HASH" | "SEMANTIC_MATCH" | null;
   extractionStatus: ExtractedOfferData["status"];
 }
 
@@ -64,6 +65,7 @@ export interface CandidateSubmissionRow {
   linked_offer_reference: string | null;
   is_duplicate: number;
   duplicate_of_submission_id: string | null;
+  duplicate_reason: string | null;
   extraction_status: string | null;
   extracted_json: string | null;
 }
@@ -72,10 +74,78 @@ function fail(code: UploadFailureCode, message: string): UploadResultErr {
   return { ok: false, code, message };
 }
 
-function sanitizeFilename(raw: string): string {
-  const base = path.basename(raw || "offer-letter.pdf").replace(/[^\w.\- ]+/g, "_");
-  if (!base.toLowerCase().endsWith(".pdf")) {
-    return `${base}.pdf`;
+type DetectedFileType =
+  | { mime: "application/pdf"; ext: ".pdf" }
+  | { mime: "image/png"; ext: ".png" }
+  | { mime: "image/jpeg"; ext: ".jpg" }
+  | { mime: "image/webp"; ext: ".webp" };
+
+function detectVerifiedFileType(
+  bytes: Buffer,
+  declaredMime: string,
+  filename: string,
+): DetectedFileType | null {
+  const lower = (filename || "").toLowerCase();
+  const isPdfHeader =
+    bytes.length >= 5 && bytes.subarray(0, 5).toString("ascii") === "%PDF-";
+  if (
+    isPdfHeader &&
+    (declaredMime === "application/pdf" ||
+      declaredMime === "application/x-pdf" ||
+      (declaredMime === "" && lower.endsWith(".pdf")))
+  ) {
+    return { mime: "application/pdf", ext: ".pdf" };
+  }
+
+  // PNG magic bytes: 89 50 4E 47 0D 0A 1A 0A
+  const isPng =
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a;
+  if (isPng && (declaredMime === "image/png" || lower.endsWith(".png"))) {
+    return { mime: "image/png", ext: ".png" };
+  }
+
+  // JPEG magic bytes: FF D8 FF
+  const isJpeg =
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff;
+  if (
+    isJpeg &&
+    (declaredMime === "image/jpeg" ||
+      declaredMime === "image/jpg" ||
+      lower.endsWith(".jpg") ||
+      lower.endsWith(".jpeg"))
+  ) {
+    return { mime: "image/jpeg", ext: ".jpg" };
+  }
+
+  // WebP magic bytes: RIFF....WEBP
+  const isWebp =
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  if (isWebp && (declaredMime === "image/webp" || lower.endsWith(".webp"))) {
+    return { mime: "image/webp", ext: ".webp" };
+  }
+
+  return null;
+}
+
+function sanitizeFilename(raw: string, fallbackExt: string): string {
+  const base = path
+    .basename(raw || `offer-letter${fallbackExt}`)
+    .replace(/[^\w.\- ]+/g, "_");
+  if (!path.extname(base)) {
+    return `${base}${fallbackExt}`;
   }
   return base;
 }
@@ -97,26 +167,22 @@ export async function createCandidateSubmission(
   }
 
   if (!input.bytes || input.bytes.length === 0) {
-    return fail("INVALID_FILE", "Choose a PDF file to upload.");
+    return fail("INVALID_FILE", "Choose a PDF or image file to upload.");
   }
 
   if (input.bytes.length > MAX_UPLOAD_BYTES) {
-    return fail("FILE_TOO_LARGE", "PDF files must be 10 MB or smaller.");
+    return fail("FILE_TOO_LARGE", "Uploaded files must be 10 MB or smaller.");
   }
 
-  const lowerName = (input.filename || "").toLowerCase();
-  const isPdfMime =
-    input.mime === "application/pdf" ||
-    input.mime === "application/x-pdf" ||
-    (input.mime === "" && lowerName.endsWith(".pdf"));
-  const hasPdfHeader =
-    input.bytes.length >= 5 &&
-    input.bytes.subarray(0, 5).toString("ascii") === "%PDF-";
-
-  if (!isPdfMime || !hasPdfHeader) {
+  const detected = detectVerifiedFileType(
+    input.bytes,
+    input.mime,
+    input.filename,
+  );
+  if (!detected) {
     return fail(
       "NOT_A_PDF",
-      "Only valid PDF documents (with %PDF- header) are accepted.",
+      "Only valid PDF (%PDF-) or PNG/JPEG/WebP image documents are accepted.",
     );
   }
 
@@ -137,13 +203,18 @@ export async function createCandidateSubmission(
 
   const documentId = `doc-${randomUUID()}`;
   const submissionId = `sub-${randomUUID()}`;
-  const storageKey = `${documentId}.pdf`;
+  const storageKey = `${documentId}${detected.ext}`;
   const targetPath = path.join(STORAGE_DIR, storageKey);
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
-  const safeFilename = sanitizeFilename(input.filename);
+  const safeFilename = sanitizeFilename(input.filename, detected.ext);
   const now = nowIso();
 
-  const existingDuplicate = db
+  const extraction = await extractOfferFromDocument(input.bytes, detected.mime);
+  const effectiveRef = input.claimedReference?.trim() || extraction.reference || null;
+  const effectiveRole = input.claimedRoleTitle?.trim() || extraction.roleTitle || null;
+
+  // 1. Exact SHA-256 hash duplicate check
+  const exactDuplicate = db
     .prepare(
       `SELECT s.id
          FROM candidate_submissions s
@@ -154,8 +225,46 @@ export async function createCandidateSubmission(
     )
     .get(actor.id, sha256) as { id: string } | undefined;
 
-  const isDuplicate = Boolean(existingDuplicate);
-  const extraction = await extractOfferFromPdf(input.bytes);
+  // 2. Semantic metadata duplicate check (same candidate + company + reference or role+date)
+  let semanticDuplicate: { id: string } | undefined;
+  if (!exactDuplicate && effectiveRef) {
+    semanticDuplicate = db
+      .prepare(
+        `SELECT id
+           FROM candidate_submissions
+          WHERE candidate_user_id = ?
+            AND lower(claimed_company) = ?
+            AND upper(claimed_reference) = ?
+          ORDER BY created_at ASC
+          LIMIT 1`,
+      )
+      .get(actor.id, company.toLowerCase(), effectiveRef.toUpperCase()) as
+      | { id: string }
+      | undefined;
+  }
+  if (!exactDuplicate && !semanticDuplicate && effectiveRole) {
+    semanticDuplicate = db
+      .prepare(
+        `SELECT id
+           FROM candidate_submissions
+          WHERE candidate_user_id = ?
+            AND lower(claimed_company) = ?
+            AND lower(claimed_role_title) = ?
+          ORDER BY created_at ASC
+          LIMIT 1`,
+      )
+      .get(actor.id, company.toLowerCase(), effectiveRole.toLowerCase()) as
+      | { id: string }
+      | undefined;
+  }
+
+  const duplicateRow = exactDuplicate ?? semanticDuplicate;
+  const isDuplicate = Boolean(duplicateRow);
+  const duplicateReason: UploadResultOk["duplicateReason"] = exactDuplicate
+    ? "EXACT_FILE_HASH"
+    : semanticDuplicate
+      ? "SEMANTIC_MATCH"
+      : null;
 
   mkdirSync(STORAGE_DIR, { recursive: true });
   writeFileSync(targetPath, input.bytes);
@@ -165,12 +274,13 @@ export async function createCandidateSubmission(
       db.prepare(
         `INSERT INTO documents
            (id, owner_user_id, org_id, offer_id, filename, mime, byte_size, sha256, storage_key, created_at)
-         VALUES (?, ?, NULL, ?, ?, 'application/pdf', ?, ?, ?, ?)`,
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         documentId,
         actor.id,
         linkedOfferId,
         safeFilename,
+        detected.mime,
         input.bytes.length,
         sha256,
         storageKey,
@@ -180,18 +290,20 @@ export async function createCandidateSubmission(
       db.prepare(
         `INSERT INTO candidate_submissions
            (id, candidate_user_id, offer_id, claimed_company, claimed_reference, claimed_role_title,
-            document_id, verification_status, notes, is_duplicate, duplicate_of_submission_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_VERIFICATION', NULL, ?, ?, ?, ?)`,
+            document_id, verification_status, notes, is_duplicate, duplicate_of_submission_id,
+            duplicate_reason, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_VERIFICATION', NULL, ?, ?, ?, ?, ?)`,
       ).run(
         submissionId,
         actor.id,
         linkedOfferId,
         company,
-        input.claimedReference?.trim() || extraction.reference || null,
-        input.claimedRoleTitle?.trim() || extraction.roleTitle || null,
+        effectiveRef,
+        effectiveRole,
         documentId,
         isDuplicate ? 1 : 0,
-        existingDuplicate?.id ?? null,
+        duplicateRow?.id ?? null,
+        duplicateReason,
         now,
         now,
       );
@@ -217,14 +329,16 @@ export async function createCandidateSubmission(
         entityId: submissionId,
         payload: {
           documentId,
+          mime: detected.mime,
           offerId: linkedOfferId,
           claimedCompany: company,
-          claimedReference: input.claimedReference?.trim() || extraction.reference || null,
+          claimedReference: effectiveRef,
           sha256,
           byteSize: input.bytes.length,
           verificationStatus: "PENDING_VERIFICATION",
           isDuplicate,
-          duplicateOf: existingDuplicate?.id ?? null,
+          duplicateReason,
+          duplicateOf: duplicateRow?.id ?? null,
           extractionStatus: extraction.status,
         },
       });
@@ -239,8 +353,10 @@ export async function createCandidateSubmission(
           ? "Duplicate offer letter uploaded (Pending Verification)"
           : "Offer letter uploaded (Pending Verification)",
         isDuplicate
-          ? `Your PDF for ${company} (${safeFilename}) matches an earlier upload and is flagged as a duplicate.`
-          : `Your PDF for ${company} (${safeFilename}) is stored privately and awaiting verification.`,
+          ? duplicateReason === "EXACT_FILE_HASH"
+            ? `Your file for ${company} (${safeFilename}) matches an earlier upload by exact SHA-256 hash.`
+            : `Your upload for ${company} (${safeFilename}) matches an earlier submission for the same role/reference.`
+          : `Your letter for ${company} (${safeFilename}) is stored privately and awaiting verification.`,
         now,
       );
     });
@@ -259,6 +375,7 @@ export async function createCandidateSubmission(
     documentId,
     sha256,
     isDuplicate,
+    duplicateReason,
     extractionStatus: extraction.status,
   };
 }
@@ -271,7 +388,8 @@ export function listSubmissionsForCandidate(
       `SELECT s.id, s.candidate_user_id, s.offer_id, s.claimed_company,
               s.claimed_reference, s.claimed_role_title, s.document_id,
               s.verification_status, s.notes, s.is_duplicate,
-              s.duplicate_of_submission_id, s.created_at, s.updated_at,
+              s.duplicate_of_submission_id, s.duplicate_reason,
+              s.created_at, s.updated_at,
               d.filename, d.byte_size, d.sha256,
               o.reference AS linked_offer_reference,
               e.status AS extraction_status,
@@ -297,7 +415,8 @@ export function listSubmissionsForOffer(
       `SELECT s.id, s.candidate_user_id, s.offer_id, s.claimed_company,
               s.claimed_reference, s.claimed_role_title, s.document_id,
               s.verification_status, s.notes, s.is_duplicate,
-              s.duplicate_of_submission_id, s.created_at, s.updated_at,
+              s.duplicate_of_submission_id, s.duplicate_reason,
+              s.created_at, s.updated_at,
               d.filename, d.byte_size, d.sha256,
               o.reference AS linked_offer_reference,
               e.status AS extraction_status,

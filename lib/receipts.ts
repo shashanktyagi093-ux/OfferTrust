@@ -225,6 +225,9 @@ export function verifyConsentReceiptToken(rawToken: string): VerifyReceiptResult
   const allowedSet = new Set(allowed);
 
   const fields: Partial<Record<ShareableField, string>> = {};
+  if (allowedSet.has("existence_only")) {
+    fields.existence_only = "Verified offer held on OfferTrust";
+  }
   if (allowedSet.has("company")) fields.company = row.issuing_org_name;
   if (allowedSet.has("role_title")) {
     fields.role_title = row.location

@@ -29,6 +29,7 @@ export interface IssueOfferDraft {
 export type IssueFailureCode =
   | "NOT_AUTHORIZED"
   | "ORG_NOT_APPROVED"
+  | "ORG_BLACKLISTED"
   | "CANDIDATE_NOT_FOUND"
   | "REFERENCE_EXISTS"
   | "INVALID_REFERENCE"
@@ -98,6 +99,21 @@ export function issueOffer(actor: SessionUser, draft: IssueOfferDraft): IssueRes
     return fail(
       "ORG_NOT_APPROVED",
       "The organization must be approved before it can issue official offers.",
+    );
+  }
+
+  const activeBlacklist = db
+    .prepare(
+      `SELECT id, reason FROM blacklist_entries
+        WHERE status = 'ACTIVE' AND (subject_org_id = ? OR subject_user_id = ?)
+        LIMIT 1`,
+    )
+    .get(draft.orgId, actor.id) as { id: string; reason: string } | undefined;
+
+  if (activeBlacklist) {
+    return fail(
+      "ORG_BLACKLISTED",
+      `Offer issuance is suspended due to an active blacklist entry: ${activeBlacklist.reason}`,
     );
   }
 
@@ -778,6 +794,7 @@ export type ReviseOfferResult =
         | "NOT_FOUND"
         | "NOT_AUTHORIZED"
         | "ORG_NOT_APPROVED"
+        | "ORG_BLACKLISTED"
         | "INVALID_AMOUNT"
         | "INVALID_DATE";
       message: string;
@@ -824,6 +841,22 @@ export function publishOfferRevision(
       ok: false,
       code: "ORG_NOT_APPROVED",
       message: "Organization must be approved to publish revisions.",
+    };
+  }
+
+  const activeBlacklist = db
+    .prepare(
+      `SELECT id, reason FROM blacklist_entries
+        WHERE status = 'ACTIVE' AND (subject_org_id = ? OR subject_user_id = ?)
+        LIMIT 1`,
+    )
+    .get(offer.org_id, actor.id) as { id: string; reason: string } | undefined;
+
+  if (activeBlacklist) {
+    return {
+      ok: false,
+      code: "ORG_BLACKLISTED",
+      message: `Offer revisions are suspended due to an active blacklist entry: ${activeBlacklist.reason}`,
     };
   }
 

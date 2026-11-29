@@ -392,6 +392,287 @@ async function main() {
     );
   }
 
+  // 11. PNG Image Upload (image-manual-review) + Semantic Duplicate Detection (SEMANTIC_MATCH)
+  {
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
+      0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+      0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
+      0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const imgForm = new FormData();
+    imgForm.set("claimed_company", "VisualScan Labs");
+    imgForm.set("claimed_reference", "IMG-001");
+    imgForm.set("file", new Blob([pngBytes], { type: "image/png" }), "offer-scan.png");
+
+    const imgRes = await fetch(BASE + "/api/app/submissions", {
+      method: "POST",
+      body: imgForm,
+      redirect: "manual",
+      headers: { cookie: aishaCookie },
+    });
+
+    const semBytes = Buffer.concat([
+      sampleBuffers.original,
+      Buffer.from("\n%SEMANTIC_VARIANT\n"),
+    ]);
+    const semForm = new FormData();
+    semForm.set("claimed_company", "Nexora Labs");
+    semForm.set("claimed_reference", "OT-001");
+    semForm.set("file", new Blob([semBytes], { type: "application/pdf" }), "OT-001-reencoded.pdf");
+
+    await fetch(BASE + "/api/app/submissions", {
+      method: "POST",
+      body: semForm,
+      redirect: "manual",
+      headers: { cookie: aishaCookie },
+    });
+
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    const imgRow = db
+      .prepare(
+        `SELECT e.status AS extraction_status, e.provider, e.extracted_json
+           FROM candidate_submissions s
+           JOIN submission_extractions e ON e.submission_id = s.id
+          WHERE s.claimed_reference = 'IMG-001'
+          ORDER BY s.created_at DESC LIMIT 1`,
+      )
+      .get();
+    const semRow = db
+      .prepare(
+        "SELECT is_duplicate, duplicate_reason FROM candidate_submissions WHERE claimed_company = 'Nexora Labs' ORDER BY created_at DESC LIMIT 1",
+      )
+      .get();
+    db.close();
+
+    const appHtml = await (
+      await fetch(BASE + "/app", { headers: { cookie: aishaCookie } })
+    ).text();
+
+    record(
+      "PNG image upload falls back safely to image-manual-review without failing",
+      imgRes.status === 303 &&
+        (imgRes.headers.get("location") ?? "").includes("uploaded=1") &&
+        imgRow?.extraction_status === "MANUAL_REVIEW" &&
+        imgRow?.provider === "image-manual-review" &&
+        appHtml.includes("Open image"),
+      `status=${imgRes.status}, ext=${imgRow?.extraction_status}, provider=${imgRow?.provider}`,
+    );
+
+    record(
+      "Semantic duplicate detector flags re-encoded PDF with same employer & reference",
+      semRow?.is_duplicate === 1 && semRow?.duplicate_reason === "SEMANTIC_MATCH",
+      `dup=${semRow?.is_duplicate}, reason=${semRow?.duplicate_reason}`,
+    );
+  }
+
+  // 12. Existence-only consent + /api/hr/cross-check privacy enforcement
+  {
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    const offer = db
+      .prepare("SELECT id, current_version_id FROM offers WHERE reference = 'OT-001'")
+      .get();
+    const zephyr = db
+      .prepare("SELECT id FROM organizations WHERE slug = 'zephyr-systems'")
+      .get();
+    db.close();
+
+    const unauthCross = await fetch(`${BASE}/api/hr/cross-check?email=aisha@demo.offertrust`);
+    const candCross = await fetch(`${BASE}/api/hr/cross-check?email=aisha@demo.offertrust`, {
+      headers: { cookie: aishaCookie },
+    });
+    const preConsent = await fetch(`${BASE}/api/hr/cross-check?email=aisha@demo.offertrust`, {
+      headers: { cookie: danielCookie },
+    });
+    const preJson = await preConsent.json();
+
+    const form = new URLSearchParams();
+    form.set("offer_id", offer.id);
+    form.set("version_id", offer.current_version_id);
+    form.set("recipient_org_id", zephyr.id);
+    form.set("expires_in_days", "7");
+    form.append("fields", "existence_only");
+
+    await fetch(BASE + "/api/app/consent", {
+      method: "POST",
+      body: form,
+      redirect: "manual",
+      headers: {
+        cookie: aishaCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    const postConsent = await fetch(`${BASE}/api/hr/cross-check?email=aisha@demo.offertrust`, {
+      headers: { cookie: danielCookie },
+    });
+    const postJson = await postConsent.json();
+    const danielHrHtml = await (
+      await fetch(BASE + "/hr", { headers: { cookie: danielCookie } })
+    ).text();
+
+    const db2 = new DatabaseSync(DB_PATH, { readOnly: true });
+    const latestGrant = db2
+      .prepare("SELECT id FROM consent_grants ORDER BY created_at DESC LIMIT 1")
+      .get();
+    db2.close();
+    if (latestGrant) {
+      await fetch(`${BASE}/api/app/consent/${latestGrant.id}/revoke`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: aishaCookie },
+      });
+    }
+
+    const first = postJson?.sharedOffers?.[0];
+    record(
+      "HR cross-check enforces auth, zero pre-consent leakage, and existence-only projection",
+      unauthCross.status === 401 &&
+        candCross.status === 403 &&
+        preJson?.hasActiveConsent === false &&
+        preJson?.sharedOffers?.length === 0 &&
+        postJson?.hasActiveConsent === true &&
+        first?.existence_only === true &&
+        first?.company === null &&
+        first?.ctc_total === null &&
+        danielHrHtml.includes("Verified offer held on OfferTrust (detailed terms withheld by candidate)") &&
+        !danielHrHtml.includes("Nexora Labs") &&
+        !danielHrHtml.includes("12,00,000"),
+      `preConsent=${preJson?.hasActiveConsent}, existenceOnly=${first?.existence_only}, company=${first?.company}`,
+    );
+  }
+
+  // 13. Coordinator fraud report -> Blacklist issuance block (ORG_BLACKLISTED) -> Appeal & Lift
+  {
+    const coordCookie = await login("coordinator@offertrust.demo");
+    const adminCookie = await login("admin@offertrust.demo");
+
+    const coordHtml = await (
+      await fetch(BASE + "/coordinator", { headers: { cookie: coordCookie } })
+    ).text();
+
+    const repRes = await fetch(BASE + "/api/reports", {
+      method: "POST",
+      body: new URLSearchParams({
+        subject_label: "Nexora Labs",
+        subject_email: "hr@nexoralabs.example",
+        category: "TAMPERED_COMPENSATION",
+        evidence_text: "Coordinator integrity audit check for active blacklist enforcement test.",
+      }),
+      redirect: "manual",
+      headers: {
+        cookie: coordCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    const latestReport = db
+      .prepare("SELECT id FROM fraud_reports ORDER BY created_at DESC LIMIT 1")
+      .get();
+    const offer = db
+      .prepare("SELECT id FROM offers WHERE reference = 'OT-001'")
+      .get();
+    db.close();
+
+    await fetch(`${BASE}/api/admin/reports/${latestReport.id}/decision`, {
+      method: "POST",
+      body: new URLSearchParams({
+        decision: "CONFIRMED_BLACKLISTED",
+        reason: "Temporary test blacklist enforcement during end-to-end audit.",
+      }),
+      redirect: "manual",
+      headers: {
+        cookie: adminCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    const blacklistedHrHtml = await (
+      await fetch(BASE + "/hr", { headers: { cookie: priyaCookie } })
+    ).text();
+    const blockedRevise = await fetch(`${BASE}/api/hr/offers/${offer.id}/revise`, {
+      method: "POST",
+      body: new URLSearchParams({
+        fixed_pay: "1000000",
+        variable_pay: "200000",
+        joining_date: "2027-02-20",
+      }),
+      redirect: "manual",
+      headers: {
+        cookie: priyaCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    await fetch(`${BASE}/api/reports/${latestReport.id}/appeal`, {
+      method: "POST",
+      body: new URLSearchParams({
+        appeal_text: "Verification records reconciled and confirmed by compliance team.",
+      }),
+      redirect: "manual",
+      headers: {
+        cookie: priyaCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    await fetch(`${BASE}/api/admin/reports/${latestReport.id}/appeal`, {
+      method: "POST",
+      body: new URLSearchParams({
+        outcome: "LIFT_BLACKLIST",
+        resolution_reason: "Compliance evidence verified; blacklist lifted cleanly.",
+      }),
+      redirect: "manual",
+      headers: {
+        cookie: adminCookie,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+
+    const restoredHrHtml = await (
+      await fetch(BASE + "/hr", { headers: { cookie: priyaCookie } })
+    ).text();
+
+    record(
+      "Coordinator can file reports; active blacklist blocks HR revisions until appeal is lifted",
+      coordHtml.includes("Placement &amp; fraud macro-analytics") &&
+        (repRes.headers.get("location") ?? "").includes("/coordinator?reported=1") &&
+        blacklistedHrHtml.includes("Active blacklist enforcement") &&
+        blockedRevise.status === 303 &&
+        (blockedRevise.headers.get("location") ?? "").includes("ORG_BLACKLISTED") &&
+        !restoredHrHtml.includes("Active blacklist enforcement"),
+      `repLoc=${repRes.headers.get("location")}, reviseLoc=${blockedRevise.headers.get("location")}`,
+    );
+  }
+
+  // 14. Full Campus Demo Populator + Fixed vs Variable Transparency Benchmarks
+  {
+    const popRes = await fetch(BASE + "/api/demo/populate", {
+      method: "POST",
+      headers: { accept: "application/json" },
+    });
+    const popJson = await popRes.json();
+
+    const transHtml = await (
+      await fetch(BASE + "/transparency", { headers: { cookie: aishaCookie } })
+    ).text();
+
+    record(
+      "One-click demo populator enables live Fixed vs Variable benchmarks without PII leaks",
+      popRes.status === 200 &&
+        popJson?.ok === true &&
+        transHtml.includes("Fixed avg") &&
+        transHtml.includes("Variable avg") &&
+        transHtml.includes("Product Analyst") &&
+        !transHtml.includes("aisha@demo.offertrust") &&
+        !transHtml.includes("rohan@demo.offertrust"),
+      `status=${popRes.status}, hasFixedAvg=${transHtml.includes("Fixed avg")}, hasProductSuppressed=${transHtml.includes("Product Analyst")}`,
+    );
+  }
+
   console.log(`\nOfferTrust Privacy & Edge-Case checks against ${BASE}\n`);
   for (const r of results) {
     console.log(`${r.passed ? "PASS" : "FAIL"}  ${r.name.padEnd(74)} ${r.detail}`);

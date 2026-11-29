@@ -136,7 +136,7 @@ export function TransparencyDashboard({
           <div className="flex items-center justify-between">
             <p className="ot-label">Verification &amp; fraud integrity</p>
             <span className="ot-mono text-[11px] text-muted">
-              {totalSubmissions} submissions
+              {`${totalSubmissions} submissions · ${analytics.fraudStats.fraudCatchRatePct}% flagged · ${analytics.fraudStats.blacklistedCount} blacklisted`}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -285,6 +285,9 @@ export function TransparencyDashboard({
                             title={`Average: ${row.avg_ctc}`}
                           />
                         </div>
+                        <p className="ot-mono text-[11px] text-muted">
+                          {`Fixed avg ${row.avg_fixed_ctc ?? "—"} · Variable avg ${row.avg_variable_ctc ?? "—"}`}
+                        </p>
                       </div>
                     )}
                   </li>

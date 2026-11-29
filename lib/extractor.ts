@@ -144,21 +144,70 @@ export function parseAmount(raw: string): number | null {
   return parseRupeesToPaise(match[1]);
 }
 
-export async function extractOfferFromPdf(
-  pdfBytes: Buffer,
+export async function extractOfferFromDocument(
+  bytes: Buffer,
+  mimeType = "application/pdf",
 ): Promise<ExtractedOfferData> {
   const started = performance.now();
-  const result = await extractLocally(pdfBytes);
+  if (mimeType.startsWith("image/")) {
+    if (process.env.GEMINI_API_KEY?.trim()) {
+      try {
+        const generated = await extractWithGemini(bytes, [""], 1, mimeType);
+        return { ...generated, durationMs: Math.round(performance.now() - started) };
+      } catch {
+        // Fall through to manual review cleanly on image OCR failure
+      }
+    }
+    return {
+      status: "MANUAL_REVIEW",
+      provider: "image-manual-review",
+      reference: null,
+      company: null,
+      candidate: null,
+      roleTitle: null,
+      currency: null,
+      payPeriod: null,
+      fixedPayPaise: null,
+      fixedPayRaw: null,
+      variablePayPaise: null,
+      variablePayRaw: null,
+      ctcTotalPaise: null,
+      ctcTotalRaw: null,
+      joiningDate: null,
+      joiningDateRaw: null,
+      evidence: [],
+      pageCount: 1,
+      warnings: [
+        "Image offer letter stored privately. Multimodal AI OCR is unavailable without GEMINI_API_KEY; review the image visually before confirming.",
+      ],
+      durationMs: Math.round(performance.now() - started),
+    };
+  }
+
+  const result = await extractLocally(bytes);
   if (process.env.GEMINI_API_KEY?.trim() && result.data.status !== "FAILED") {
     try {
-      const generated = await extractWithGemini(pdfBytes, result.pages, result.data.pageCount);
+      const generated = await extractWithGemini(
+        bytes,
+        result.pages,
+        result.data.pageCount,
+        "application/pdf",
+      );
       return { ...generated, durationMs: Math.round(performance.now() - started) };
     } catch {
-      result.data.warnings = ["Gemini extraction was unavailable or its response failed validation. Local extraction is shown for manual review."];
+      result.data.warnings = [
+        "Gemini extraction was unavailable or its response failed validation. Local extraction is shown for manual review.",
+      ];
       result.data.status = "MANUAL_REVIEW";
     }
   }
   return { ...result.data, durationMs: Math.round(performance.now() - started) };
+}
+
+export async function extractOfferFromPdf(
+  pdfBytes: Buffer,
+): Promise<ExtractedOfferData> {
+  return extractOfferFromDocument(pdfBytes, "application/pdf");
 }
 
 async function extractLocally(pdfBytes: Buffer): Promise<{ data: ExtractedOfferData; pages: string[] }> {
