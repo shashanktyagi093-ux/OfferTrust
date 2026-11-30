@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getRequestOrigin } from "@/lib/api-guards";
 import { getSessionUser } from "@/lib/auth";
 import { decideOrganization, type OrgDecision } from "@/lib/offers";
 
@@ -10,7 +11,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const origin = new URL(request.url).origin;
+  const origin = getRequestOrigin(request);
   const user = await getSessionUser();
 
   if (!user) {

@@ -673,6 +673,56 @@ async function main() {
     );
   }
 
+  // 15. Reverse-proxy (Vercel x-forwarded-*) redirects, signed ot1. token & sign-out tombstone
+  {
+    const signInRes = await fetch(BASE + "/api/auth/sign-in", {
+      method: "POST",
+      body: new URLSearchParams({
+        email: "aisha@demo.offertrust",
+        password: PASSWORD,
+      }),
+      redirect: "manual",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-forwarded-host": "offer-trust-beta.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+    const setCookies = signInRes.headers.getSetCookie();
+    const sessionHeader = setCookies.find((c) => c.startsWith("ot_session=")) ?? "";
+    const sessionCookie = sessionHeader.split(";")[0];
+
+    const signOutRes = await fetch(BASE + "/api/auth/sign-out", {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        cookie: sessionCookie,
+        "x-forwarded-host": "offer-trust-beta.vercel.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    const revRow = db.prepare("SELECT COUNT(*) AS c FROM revoked_sessions").get();
+    db.close();
+
+    const reusedAppRes = await fetch(BASE + "/app", {
+      redirect: "manual",
+      headers: { cookie: sessionCookie },
+    });
+
+    record(
+      "Signed ot1 session cookies, Vercel forwarded HTTPS redirects, and revocation tombstones work cleanly",
+      signInRes.status === 303 &&
+        signInRes.headers.get("location") === "https://offer-trust-beta.vercel.app/app" &&
+        sessionCookie.startsWith("ot_session=ot1.") &&
+        sessionHeader.includes("Secure") &&
+        signOutRes.headers.get("location") === "https://offer-trust-beta.vercel.app/" &&
+        (revRow?.c ?? 0) >= 1 &&
+        reusedAppRes.status === 307,
+      `loc=${signInRes.headers.get("location")}, ot1=${sessionCookie.startsWith("ot_session=ot1.")}, revoked=${revRow?.c}`,
+    );
+  }
+
   console.log(`\nOfferTrust Privacy & Edge-Case checks against ${BASE}\n`);
   for (const r of results) {
     console.log(`${r.passed ? "PASS" : "FAIL"}  ${r.name.padEnd(74)} ${r.detail}`);

@@ -1,28 +1,10 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { SHAREABLE_FIELDS, type ShareableField } from "./types";
 import { getDb } from "./db";
 import { formatPaise } from "./money";
-import { DATA_DIR } from "./paths";
+import { getSigningKey } from "./signing-key";
 import { nowIso } from "./time";
-
-function getSigningKey(): string {
-  const configured = process.env.SESSION_SECRET?.trim();
-  if (configured) return configured;
-
-  const keyFile = path.join(DATA_DIR, ".receipt-key");
-  if (existsSync(keyFile)) {
-    const existing = readFileSync(keyFile, "utf8").trim();
-    if (existing.length >= 32) return existing;
-  }
-
-  mkdirSync(DATA_DIR, { recursive: true });
-  const generated = randomBytes(32).toString("hex");
-  writeFileSync(keyFile, generated, { mode: 0o600 });
-  return generated;
-}
 
 interface ReceiptPayload {
   grantId: string;

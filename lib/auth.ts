@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,9 +7,11 @@ import { appendAudit } from "./audit";
 import { getDb, nowIso, transaction } from "./db";
 import { notifyPlatformRole } from "./notifications";
 import { hashPassword, verifyPassword } from "./password";
+import { getSigningKey } from "./signing-key";
 import {
   homeFor,
   type MembershipRow,
+  type OrgRole,
   type PlatformRole,
   type SessionUser,
   type UserRow,
@@ -44,28 +46,139 @@ export interface IssuedSession {
   maxAge: number;
 }
 
+interface SignedSessionClaims {
+  jti: string;
+  uid: string;
+  email: string;
+  name: string;
+  role: PlatformRole;
+  exp: number;
+  org?: {
+    id: string;
+    name: string;
+    orgRole: OrgRole;
+    isAuthorizedIssuer: boolean;
+    approvalStatus: "PENDING" | "APPROVED" | "SUSPENDED";
+  };
+}
+
+function signSessionClaims(claims: SignedSessionClaims): string {
+  const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+  const sig = createHmac("sha256", getSigningKey())
+    .update(payload)
+    .digest("base64url");
+  return `ot1.${payload}.${sig}`;
+}
+
+/** Verifies an HMAC-signed `ot1.` session token when validating across stateless lambdas. */
+export function verifySignedSessionToken(token: string): SignedSessionClaims | null {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "ot1") return null;
+  const [, payload, sig] = parts;
+  if (!payload || !sig) return null;
+
+  const expectedSig = createHmac("sha256", getSigningKey())
+    .update(payload)
+    .digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as Partial<SignedSessionClaims>;
+    if (
+      typeof parsed.uid !== "string" ||
+      typeof parsed.email !== "string" ||
+      typeof parsed.name !== "string" ||
+      typeof parsed.exp !== "number" ||
+      !["CANDIDATE", "HR", "ADMIN", "COORDINATOR"].includes(parsed.role ?? "")
+    ) {
+      return null;
+    }
+    if (parsed.exp <= Date.now()) return null;
+    return parsed as SignedSessionClaims;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Persists a server-side session and returns the opaque token.
- * The caller is responsible for setting the HttpOnly cookie on the response,
- * so route handlers and server actions share one implementation.
+ * Persists a server-side session and returns an HMAC-signed token.
+ * Locally, sessions are strictly backed by SQLite; on Vercel serverless, separate
+ * lambdas can verify the same HMAC-signed token seamlessly via `ot_session`.
  */
 export function issueSession(userId: string, days = SESSION_DAYS): IssuedSession {
-  const token = randomBytes(32).toString("base64url");
+  const db = getDb();
   const maxAge = days * 24 * 60 * 60;
-  const expiresAt = new Date(Date.now() + maxAge * 1000).toISOString();
+  const exp = Date.now() + maxAge * 1000;
+  const expiresAt = new Date(exp).toISOString();
 
-  getDb()
-    .prepare(
-      `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    )
-    .run(randomUUID(), userId, sha256(token), expiresAt, nowIso());
+  const user = db
+    .prepare("SELECT id, email, name, platform_role FROM users WHERE id = ?")
+    .get(userId) as
+    | { id: string; email: string; name: string; platform_role: PlatformRole }
+    | undefined;
+
+  let token: string;
+  if (user) {
+    const membership = db
+      .prepare(
+        `SELECT m.org_id, m.org_role, m.is_authorized_issuer,
+                o.name AS org_name, o.approval_status
+           FROM memberships m
+           JOIN organizations o ON o.id = m.org_id
+          WHERE m.user_id = ?
+          LIMIT 1`,
+      )
+      .get(userId) as
+      | {
+          org_id: string;
+          org_role: OrgRole;
+          is_authorized_issuer: number;
+          org_name: string;
+          approval_status: "PENDING" | "APPROVED" | "SUSPENDED";
+        }
+      | undefined;
+
+    token = signSessionClaims({
+      jti: randomBytes(12).toString("base64url"),
+      uid: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.platform_role,
+      exp,
+      org: membership
+        ? {
+            id: membership.org_id,
+            name: membership.org_name,
+            orgRole: membership.org_role,
+            isAuthorizedIssuer: Boolean(membership.is_authorized_issuer),
+            approvalStatus: membership.approval_status,
+          }
+        : undefined,
+    });
+  } else {
+    token = randomBytes(32).toString("base64url");
+  }
+
+  db.prepare(
+    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(randomUUID(), userId, sha256(token), expiresAt, nowIso());
 
   return { token, maxAge };
 }
 
 export function revokeSessionToken(token: string): void {
-  getDb().prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+  const db = getDb();
+  const hash = sha256(token);
+  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash);
+  db.prepare(
+    `INSERT OR IGNORE INTO revoked_sessions (token_hash, revoked_at)
+     VALUES (?, ?)`,
+  ).run(hash, nowIso());
 }
 
 export { REMEMBER_DAYS, SESSION_DAYS };
@@ -155,6 +268,12 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!token) return null;
 
   const db = getDb();
+  const tokenHash = sha256(token);
+  const revoked = db
+    .prepare("SELECT 1 FROM revoked_sessions WHERE token_hash = ?")
+    .get(tokenHash);
+  if (revoked) return null;
+
   const row = db
     .prepare(
       `SELECT u.id, u.email, u.name, u.platform_role, s.expires_at
@@ -162,7 +281,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
          JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`,
     )
-    .get(sha256(token)) as
+    .get(tokenHash) as
     | {
         id: string;
         email: string;
@@ -172,10 +291,72 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
       }
     | undefined;
 
-  if (!row) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) return null;
+  if (row) {
+    if (new Date(row.expires_at).getTime() < Date.now()) return null;
+    return hydrateSessionUser(row);
+  }
 
-  return hydrateSessionUser(row);
+  // On Vercel serverless deployments, different routes execute in separate lambdas
+  // with isolated /tmp SQLite files. Fall back cleanly to HMAC-signed claims when
+  // process.env.VERCEL is present and materialize missing non-seed users if needed.
+  if (!process.env.VERCEL) return null;
+
+  const claims = verifySignedSessionToken(token);
+  if (!claims) return null;
+
+  const existingUser = db
+    .prepare("SELECT id, email, name, platform_role FROM users WHERE id = ?")
+    .get(claims.uid) as
+    | { id: string; email: string; name: string; platform_role: PlatformRole }
+    | undefined;
+
+  if (!existingUser) {
+    const now = nowIso();
+    db.prepare(
+      `INSERT OR IGNORE INTO users (id, email, name, password_hash, platform_role, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      claims.uid,
+      claims.email,
+      claims.name,
+      "scrypt$serverless$stateless",
+      claims.role,
+      now,
+    );
+
+    if (claims.org) {
+      db.prepare(
+        `INSERT OR IGNORE INTO organizations (id, name, slug, approval_status, website, created_at)
+         VALUES (?, ?, ?, ?, NULL, ?)`,
+      ).run(
+        claims.org.id,
+        claims.org.name,
+        `${claims.org.id}`,
+        claims.org.approvalStatus,
+        now,
+      );
+      db.prepare(
+        `INSERT OR IGNORE INTO memberships (id, user_id, org_id, org_role, is_authorized_issuer, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `mem-${claims.uid}-${claims.org.id}`,
+        claims.uid,
+        claims.org.id,
+        claims.org.orgRole,
+        claims.org.isAuthorizedIssuer ? 1 : 0,
+        now,
+      );
+    }
+  }
+
+  return hydrateSessionUser(
+    existingUser ?? {
+      id: claims.uid,
+      email: claims.email,
+      name: claims.name,
+      platform_role: claims.role,
+    },
+  );
 });
 
 export async function requireUser(

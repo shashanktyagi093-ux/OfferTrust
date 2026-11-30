@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
+import { getRequestOrigin } from "@/lib/api-guards";
 import { authenticateSession } from "@/lib/auth";
 import { requestOfferAccess } from "@/lib/consent";
 import { getDb } from "@/lib/db";
@@ -323,6 +324,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, actions });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = getRequestOrigin(request);
   return NextResponse.redirect(new URL("/demo?populated=1", origin), { status: 303 });
 }

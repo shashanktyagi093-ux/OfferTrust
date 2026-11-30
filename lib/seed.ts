@@ -47,6 +47,30 @@ const SEED_USERS = [
   },
 ] as const;
 
+function buildFallbackFixturePdf(): Buffer {
+  const lines = [
+    "Nexora Labs - Offer of Employment",
+    "Reference: OT-001",
+    "Candidate: Aisha Rahman",
+    "Role: Software Engineer (SDE-1)",
+    "Fixed Pay: INR 10,00,000 per annum",
+    "Variable Pay: Up to INR 2,00,000 per annum",
+    "Total CTC: INR 12,00,000 per annum",
+    "Joining Date: 1 February 2027",
+  ];
+  const ops = lines
+    .map((line, i) => `BT /F1 11 Tf 50 ${760 - i * 18} Td (${line}) Tj ET`)
+    .join("\n");
+  const obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+  const obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+  const obj3 =
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n";
+  const obj4 = `4 0 obj\n<< /Length ${ops.length} >>\nstream\n${ops}\nendstream\nendobj\n`;
+  const obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
+  const body = `%PDF-1.4\n${obj1}${obj2}${obj3}${obj4}${obj5}%%EOF\n`;
+  return Buffer.from(body, "utf8");
+}
+
 /**
  * Deterministic demo seed. Fictional companies, fictional candidates.
  * Runs once; delete `var/` (npm run db:reset) to rebuild from scratch.
@@ -58,11 +82,9 @@ export function ensureSeed(db: DatabaseSync): void {
   if (existing.count > 0) return;
 
   const fixturePath = path.join(FIXTURES_DIR, "OT-001-v1.pdf");
-  if (!existsSync(fixturePath)) {
-    throw new Error(
-      `Missing fixture PDF at ${fixturePath}. Run \`npm run db:fixture\` to generate the demo letter.`,
-    );
-  }
+  const bytes = existsSync(fixturePath)
+    ? readFileSync(fixturePath)
+    : buildFallbackFixturePdf();
 
   const createdAt = "2026-11-12T09:30:00.000Z";
   const passwordHash = hashPassword(DEMO_PASSWORD);
@@ -141,7 +163,6 @@ export function ensureSeed(db: DatabaseSync): void {
     // The letter Aisha received from Nexora. It is pre-staged on the issuing
     // organization but not yet linked to an offer record - Phase 2 issuance
     // attaches it to OT-001 v1.
-    const bytes = readFileSync(fixturePath);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const storageKey = "doc-ot001-v1.pdf";
     writeFileSync(path.join(STORAGE_DIR, storageKey), bytes);

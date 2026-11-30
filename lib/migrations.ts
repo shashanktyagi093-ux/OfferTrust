@@ -324,6 +324,13 @@ BEGIN
 END;
 `;
 
+const MIGRATION_8_REVOKED_SESSIONS = `
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  token_hash TEXT PRIMARY KEY,
+  revoked_at TEXT NOT NULL
+);
+`;
+
 interface Migration {
   version: number;
   name: string;
@@ -338,6 +345,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: "phase6_consent", sql: MIGRATION_5_PHASE6_CONSENT },
   { version: 6, name: "phase7_fraud_blacklist", sql: MIGRATION_6_PHASE7_FRAUD },
   { version: 7, name: "hardening_indexes_and_audit_triggers", sql: MIGRATION_7_HARDENING },
+  { version: 8, name: "revoked_sessions_tombstones", sql: MIGRATION_8_REVOKED_SESSIONS },
 ];
 
 export function migrate(db: DatabaseSync): void {

@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { homeFor } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 /**
  * The root path is the product entrance: signed-in users go to their
  * workspace, everyone else lands on the introduction + sign-in page.

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getRequestOrigin } from "@/lib/api-guards";
 import { getSessionUser } from "@/lib/auth";
 import { grantOfferConsent } from "@/lib/consent";
 
@@ -7,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const origin = new URL(request.url).origin;
+  const origin = getRequestOrigin(request);
   const user = await getSessionUser();
 
   if (!user) {

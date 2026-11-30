@@ -2,6 +2,9 @@
   "name": "offertrust",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "description": "OfferTrust — verified recruitment offers, issuer-checked and consent-gated.",
   "scripts": {
     "predev": "node scripts/make-fixture.mjs",

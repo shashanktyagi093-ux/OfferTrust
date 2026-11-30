@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
 import {
-  encodeLastAccount,
+  getRequestOrigin,
+  setAuthCookies,
+} from "@/lib/api-guards";
+import {
   issueSession,
-  LAST_ACCOUNT_COOKIE,
   registerUser,
   REMEMBER_DAYS,
-  SESSION_COOKIE,
 } from "@/lib/auth";
 import { homeFor } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   const password = String(form.get("password") ?? "");
   const orgName = String(form.get("org_name") ?? "");
   const remember = form.get("remember") === "on";
-  const origin = new URL(request.url).origin;
+  const origin = getRequestOrigin(request);
 
   const result = registerUser({
     role: role === "hiring" ? "hiring" : role === "candidate" ? "candidate" : ("" as "candidate"),
@@ -44,40 +45,18 @@ export async function POST(request: Request) {
   }
 
   const { user } = result;
-  const { token, maxAge } = issueSession(
-    user.id,
-    remember ? REMEMBER_DAYS : undefined,
-  );
-
+  const session = issueSession(user.id, remember ? REMEMBER_DAYS : undefined);
   const response = NextResponse.redirect(
     new URL(homeFor(user.platform_role), origin),
     { status: 303 },
   );
 
-  response.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge,
+  setAuthCookies(response, request, session, {
+    userId: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.platform_role,
   });
-
-  response.cookies.set(
-    LAST_ACCOUNT_COOKIE,
-    encodeLastAccount({
-      userId: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.platform_role,
-    }),
-    {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: REMEMBER_DAYS * 24 * 60 * 60,
-    },
-  );
 
   return response;
 }
